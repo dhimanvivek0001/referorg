@@ -216,9 +216,21 @@ export const payments = pgTable("payments", {
   currency: text("currency").notNull().default("INR"),
   status: paymentStatus("status").notNull().default("created"),
   providerPaymentId: text("provider_payment_id"),   // Razorpay id; unique once present
+  providerOrderId: text("provider_order_id"),       // Razorpay order we created before checkout
   referralRequestId: uuid("referral_request_id").references(() => referralRequests.id),
+  meta: jsonb("meta"),                              // what the payment is for (referrer, job, note) until it's used
+  refundRequestedAt: timestamp("refund_requested_at", { withTimezone: true }), // worker sends the refund
+  providerRefundId: text("provider_refund_id"),
+  refundedAt: timestamp("refunded_at", { withTimezone: true }),
+  paidOutAt: timestamp("paid_out_at", { withTimezone: true }),                 // for payout rows
   createdAt: created(),
-}, (t) => [uniqueIndex("payments_provider_uq").on(t.providerPaymentId)]);
+  updatedAt: updated(),
+}, (t) => [
+  uniqueIndex("payments_provider_uq").on(t.providerPaymentId),
+  uniqueIndex("payments_order_uq").on(t.providerOrderId),
+  index("payments_refund_idx").on(t.refundRequestedAt),
+  index("payments_request_idx").on(t.referralRequestId),
+]);
 
 /** Access points: earned by helping, spent on free referral requests. Append-only. */
 export const pointsLedger = pgTable("points_ledger", {

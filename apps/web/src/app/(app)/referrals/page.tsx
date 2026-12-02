@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/server/auth";
 import { getDb } from "@/lib/server/db";
-import { ensureWelcomePoints, expireStaleRequests, FEE_PAISE_BY_TIER, pointsBalance, REFERRAL_POINTS_COST } from "@referorg/db";
+import { ensureWelcomePoints, expireStaleRequests, FEE_PAISE_BY_TIER, pointsBalance, razorpayConfigured, REFERRAL_POINTS_COST } from "@referorg/db";
 import { getMyReferralRequests, getReferralOptions, getSidebarTargets } from "@/lib/server/queries2";
 import { Card, PageHeader, rupees, statusLabel, statusTone } from "@/components/PageHeader";
 import { RequestForm } from "./RequestForm";
@@ -43,6 +43,7 @@ export default async function ReferralsPage({ searchParams }: { searchParams: Pr
               feeLabel={rupees(FEE_PAISE_BY_TIER[options.company.tier])}
               points={points}
               pointsCost={REFERRAL_POINTS_COST}
+              paymentsLive={razorpayConfigured()}
               jobs={options.jobs}
               referrers={options.referrers.filter((r) => r.userId !== user.id).map(({ userId: _u, ...r }) => r)}
             />

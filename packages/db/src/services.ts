@@ -5,8 +5,10 @@
 import { and, count, desc, eq, inArray, isNull, lt, sum } from "drizzle-orm";
 import type { Db } from "./index";
 import { verifiedSince } from "./verify";
+import { razorpayConfigured } from "./razorpay";
+import { queueRefundForRequest, recordPayoutForRequest } from "./payments";
 import {
-  agents, applications, companies, jobs, notifications, outreachMessages, pointsLedger, referralRequests, referrers, rejectionReasons,
+  agents, applications, companies, jobs, notifications, outreachMessages, payments, pointsLedger, referralRequests, referrers, rejectionReasons,
 } from "./schema";
 
 export const WELCOME_POINTS = 420;
@@ -31,49 +33,75 @@ export async function ensureWelcomePoints(db: Db, userId: string) {
 }
 
 // ---------------- referrals ----------------
-export async function createReferralRequest(db: Db, input: {
-  candidateId: string; referrerId: string; jobId: string; payWith: "points" | "fee"; note?: string;
-}) {
+type RequestInput = { candidateId: string; referrerId: string; jobId: string; payWith: "points" | "fee"; note?: string };
+
+/** Every rule for a referral request, without saving anything. Used before taking payment, and again when saving. */
+export async function checkReferralRequest(db: Db, input: RequestInput) {
+  const [ref] = await db.select().from(referrers).where(eq(referrers.id, input.referrerId)).limit(1);
+  const [job] = await db.select({ job: jobs, tier: companies.tier }).from(jobs)
+    .innerJoin(companies, eq(companies.id, jobs.companyId)).where(eq(jobs.id, input.jobId)).limit(1);
+  if (!ref || !job) throw new RuleError("That referrer or job no longer exists.");
+  if (!job.job.isOpen) throw new RuleError("This job is closed.");
+  if (ref.companyId !== job.job.companyId) throw new RuleError("This referrer works at a different company.");
+  if (ref.userId === input.candidateId) throw new RuleError("You can't request a referral from yourself.");
+  if (!ref.workEmailVerifiedAt || ref.workEmailVerifiedAt < verifiedSince()) {
+    throw new RuleError("This referrer hasn't verified their work email recently. Pick another one.");
+  }
+
+  const [{ n: active }] = await db.select({ n: count() }).from(referralRequests)
+    .where(and(eq(referralRequests.referrerId, ref.id), inArray(referralRequests.status, [...ACTIVE_REQUEST])));
+  if (Number(active) >= ref.capacity) throw new RuleError("This referrer is at capacity right now. Try another one.");
+
+  const [{ n: dup }] = await db.select({ n: count() }).from(referralRequests)
+    .where(and(eq(referralRequests.candidateId, input.candidateId), eq(referralRequests.jobId, input.jobId),
+      inArray(referralRequests.status, [...ACTIVE_REQUEST, "submitted"])));
+  if (Number(dup) > 0) throw new RuleError("You already have a referral request for this job.");
+
+  let feePaise = 0, paidWithPoints = 0;
+  if (ref.freeOnly) {
+    // Referrer chose to help for free: nothing to pay.
+  } else if (input.payWith === "points") {
+    const bal = await pointsBalance(db, input.candidateId);
+    if (bal < REFERRAL_POINTS_COST) throw new RuleError(`You need ${REFERRAL_POINTS_COST} points (you have ${bal}).`);
+    paidWithPoints = REFERRAL_POINTS_COST;
+  } else {
+    feePaise = FEE_PAISE_BY_TIER[job.tier];
+  }
+  return { ref, job: job.job, feePaise, paidWithPoints };
+}
+
+/**
+ * Saves a referral request. A fee needs a captured Razorpay payment (`paymentId`) when Razorpay is set up;
+ * without Razorpay keys (development) the fee is recorded as held with no real money.
+ */
+export async function createReferralRequest(db: Db, input: RequestInput & { paymentId?: string }) {
   return db.transaction(async (tx) => {
-    const [ref] = await tx.select().from(referrers).where(eq(referrers.id, input.referrerId)).limit(1);
-    const [job] = await tx.select({ job: jobs, tier: companies.tier }).from(jobs)
-      .innerJoin(companies, eq(companies.id, jobs.companyId)).where(eq(jobs.id, input.jobId)).limit(1);
-    if (!ref || !job) throw new RuleError("That referrer or job no longer exists.");
-    if (!job.job.isOpen) throw new RuleError("This job is closed.");
-    if (ref.companyId !== job.job.companyId) throw new RuleError("This referrer works at a different company.");
-    if (ref.userId === input.candidateId) throw new RuleError("You can't request a referral from yourself.");
-    if (!ref.workEmailVerifiedAt || ref.workEmailVerifiedAt < verifiedSince()) {
-      throw new RuleError("This referrer hasn't verified their work email recently. Pick another one.");
-    }
+    const t = tx as unknown as Db;
+    let { feePaise, paidWithPoints } = await checkReferralRequest(t, input);
 
-    const [{ n: active }] = await tx.select({ n: count() }).from(referralRequests)
-      .where(and(eq(referralRequests.referrerId, ref.id), inArray(referralRequests.status, [...ACTIVE_REQUEST])));
-    if (Number(active) >= ref.capacity) throw new RuleError("This referrer is at capacity right now. Try another one.");
-
-    const [{ n: dup }] = await tx.select({ n: count() }).from(referralRequests)
-      .where(and(eq(referralRequests.candidateId, input.candidateId), eq(referralRequests.jobId, input.jobId),
-        inArray(referralRequests.status, [...ACTIVE_REQUEST, "submitted"])));
-    if (Number(dup) > 0) throw new RuleError("You already have a referral request for this job.");
-
-    let feePaise = 0, paidWithPoints = 0;
-    if (ref.freeOnly) {
-      // Referrer chose to help for free: nothing to pay.
-    } else if (input.payWith === "points") {
-      const bal = await pointsBalance(tx as unknown as Db, input.candidateId);
-      if (bal < REFERRAL_POINTS_COST) throw new RuleError(`You need ${REFERRAL_POINTS_COST} points (you have ${bal}).`);
-      paidWithPoints = REFERRAL_POINTS_COST;
-    } else {
-      feePaise = FEE_PAISE_BY_TIER[job.tier];
+    let payment: typeof payments.$inferSelect | undefined;
+    if (feePaise > 0) {
+      if (input.paymentId) {
+        [payment] = await tx.select().from(payments).where(eq(payments.id, input.paymentId)).limit(1);
+        if (!payment || payment.userId !== input.candidateId || payment.kind !== "referral_fee" || payment.status !== "captured" || payment.referralRequestId) {
+          throw new RuleError("Payment not found or already used.");
+        }
+        feePaise = payment.amountPaise; // what they actually paid
+      } else if (razorpayConfigured()) {
+        throw new RuleError("Please complete the payment first.");
+      }
+    } else if (input.paymentId) {
+      throw new RuleError("This request doesn't need a payment.");
     }
 
     const [req] = await tx.insert(referralRequests).values({
-      candidateId: input.candidateId, referrerId: ref.id, jobId: input.jobId, note: input.note?.slice(0, 1000),
+      candidateId: input.candidateId, referrerId: input.referrerId, jobId: input.jobId, note: input.note?.slice(0, 1000),
       feePaise, paidWithPoints,
-      // Phase 6 connects Razorpay. Until then a fee is recorded as "held" in test mode, no real money moves.
       escrowStatus: feePaise > 0 ? "held" : "none",
       expiresAt: new Date(Date.now() + REQUEST_TTL_DAYS * 864e5),
     }).returning();
 
+    if (payment) await tx.update(payments).set({ referralRequestId: req.id, updatedAt: new Date() }).where(eq(payments.id, payment.id));
     if (paidWithPoints) await tx.insert(pointsLedger).values({ userId: input.candidateId, delta: -paidWithPoints, reason: "referral_request", refId: req.id });
     return req;
   });
@@ -83,6 +111,7 @@ export async function createReferralRequest(db: Db, input: {
 async function refund(tx: Db, req: typeof referralRequests.$inferSelect, reason: string) {
   if (req.paidWithPoints > 0)
     await tx.insert(pointsLedger).values({ userId: req.candidateId, delta: req.paidWithPoints, reason, refId: req.id });
+  if (req.feePaise > 0) await queueRefundForRequest(tx, req); // the worker sends it to Razorpay
   return req.feePaise > 0 ? ("refunded" as const) : req.escrowStatus;
 }
 
@@ -111,6 +140,7 @@ export async function referrerRespond(db: Db, input: {
         .set({ status: "submitted", escrowStatus: req.feePaise > 0 ? "released" : req.escrowStatus, updatedAt: now })
         .where(eq(referralRequests.id, req.id));
       await tx.update(referrers).set({ completedCount: ref.completedCount + 1 }).where(eq(referrers.id, ref.id));
+      await recordPayoutForRequest(tx as unknown as Db, req, ref.userId); // what we owe the referrer
       // The candidate now has a referred application in their tracker.
       await tx.insert(applications).values({
         userId: req.candidateId, jobId: req.jobId, route: "referral", status: "applied", statusSource: "confirmed", appliedAt: now,
@@ -132,7 +162,7 @@ export async function expireStaleRequests(db: Db) {
       await tx.update(referralRequests).set({ status: "expired", escrowStatus, updatedAt: new Date() }).where(eq(referralRequests.id, req.id));
       await notify(tx as unknown as Db, {
         userId: req.candidateId, kind: "refund", dedupeKey: `expired:${req.id}`, link: "/referrals",
-        title: req.paidWithPoints ? `Referral request expired: ${req.paidWithPoints} points refunded` : "Referral request expired and refunded",
+        title: req.paidWithPoints ? `Referral request expired: ${req.paidWithPoints} points refunded` : req.feePaise ? "Referral request expired: full refund started" : "Referral request expired",
         body: "Nobody acted within 7 days, so you got everything back. Try another referrer or the recruiter route.",
       });
     });

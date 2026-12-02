@@ -39,7 +39,7 @@ async function tick() {
     const r = await runCycle(db);
     const took = ((Date.now() - started) / 1000).toFixed(1);
     if ("skipped" in r) console.log(`[worker] skipped: ${r.skipped}`);
-    else console.log(`[worker] cycle done in ${took}s · ${r.users} users with running agents · ${r.found} new jobs queued · ${r.expired} requests refunded · ${r.followUps} follow-ups due`);
+    else console.log(`[worker] cycle done in ${took}s · ${r.users} users with running agents · ${r.found} new jobs queued · ${r.expired} requests refunded · ${r.followUps} follow-ups due · ${r.refunds} refunds sent${r.refundsFailed ? ` (${r.refundsFailed} failed, will retry)` : ""}`);
   } catch (e) {
     console.error("[worker] cycle failed (will retry next time):", e);
   }

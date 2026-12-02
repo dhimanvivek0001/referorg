@@ -11,7 +11,7 @@ import { randomUUID } from "node:crypto";
 import { and, count, eq, gte, lt, notInArray, or, sql } from "drizzle-orm";
 import {
   agents, applications, candidateProfiles, companies, expireStaleRequests, FOLLOW_UP_AFTER_DAYS, jobLocks, jobs, MAX_FOLLOW_UPS,
-  notify, outreachMessages, people, type Db,
+  expireUnpaidOrders, notify, outreachMessages, people, processRefunds, type Db,
 } from "@referorg/db";
 import { getClient, type LlmClient } from "./client";
 import { getOrComputeFit, usedToday, DAILY_LIMITS } from "./runtime";
@@ -151,7 +151,10 @@ export async function runCycle(db: Db, client: LlmClient | null = getClient()) {
       }
     }
     const followUps = await queueFollowUps(db);
-    return { expired, users: owners.length, found, followUps };
+    // Money last: refunds for declined/expired requests, then tidy unfinished checkouts.
+    const refunds = await processRefunds(db);
+    await expireUnpaidOrders(db);
+    return { expired, users: owners.length, found, followUps, refunds: refunds.done, refundsFailed: refunds.failed };
   } finally {
     await release();
   }

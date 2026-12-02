@@ -1,6 +1,7 @@
 "use client";
 import { useState, useTransition } from "react";
-import { requestReferral } from "./actions";
+import { confirmPayment, requestReferral, startPayment } from "./actions";
+import { openCheckout } from "./razorpayCheckout";
 
 type Props = {
   companyName: string;
@@ -9,9 +10,11 @@ type Props = {
   pointsCost: number;
   jobs: { id: string; title: string; city: string | null }[];
   referrers: { id: string; name: string; title: string | null; tier: string; reliability: string | null; slotsLeft: number; freeOnly: boolean; completed: number }[];
+  /** True when Razorpay keys are set: fees go through real (test or live) checkout. */
+  paymentsLive: boolean;
 };
 
-export function RequestForm({ companyName, feeLabel, points, pointsCost, jobs, referrers }: Props) {
+export function RequestForm({ companyName, feeLabel, points, pointsCost, jobs, referrers, paymentsLive }: Props) {
   const [jobId, setJobId] = useState(jobs[0]?.id ?? "");
   const [referrerId, setReferrerId] = useState(referrers.find((r) => r.slotsLeft > 0)?.id ?? "");
   const [payWith, setPayWith] = useState<"points" | "fee">(points >= pointsCost ? "points" : "fee");
@@ -23,7 +26,26 @@ export function RequestForm({ companyName, feeLabel, points, pointsCost, jobs, r
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     start(async () => {
-      const r = await requestReferral({ referrerId, jobId, payWith, note });
+      const paying = payWith === "fee" && !chosen?.freeOnly && paymentsLive;
+      if (!paying) {
+        const r = await requestReferral({ referrerId, jobId, payWith, note });
+        setMsg(r.ok ? { ok: true, text: r.message ?? "Sent." } : { ok: false, text: r.error });
+        if (r.ok) setNote("");
+        return;
+      }
+      // Paid route: rules checked + order created on the server, then Razorpay Checkout, then we verify.
+      const o = await startPayment({ referrerId, jobId, note });
+      if (!o.ok) { setMsg({ ok: false, text: o.error }); return; }
+      let proof;
+      try {
+        proof = await openCheckout({ ...o, description: `Referral request at ${companyName}` });
+      } catch (err) {
+        setMsg({ ok: false, text: err instanceof Error ? err.message : "Couldn't open payment." });
+        return;
+      }
+      if (!proof) { setMsg({ ok: false, text: "Payment cancelled. Nothing was charged." }); return; }
+      setMsg({ ok: true, text: "Payment received. Sending your request…" });
+      const r = await confirmPayment({ orderId: proof.razorpay_order_id, razorpayPaymentId: proof.razorpay_payment_id, signature: proof.razorpay_signature });
       setMsg(r.ok ? { ok: true, text: r.message ?? "Sent." } : { ok: false, text: r.error });
       if (r.ok) setNote("");
     });
@@ -64,7 +86,7 @@ export function RequestForm({ companyName, feeLabel, points, pointsCost, jobs, r
             </label>
             <label className={`flex flex-1 cursor-pointer items-center gap-3 rounded-xl border p-4 ${payWith === "fee" ? "border-lime" : "border-line"}`}>
               <input type="radio" name="pay" checked={payWith === "fee"} onChange={() => setPayWith("fee")} className="size-5 accent-[#C8F04B]" />
-              <span><b>{feeLabel}</b><span className="block text-base text-muted">Held until they submit you · test mode</span></span>
+              <span><b>{feeLabel}</b><span className="block text-base text-muted">Held until they submit you{paymentsLive ? " · UPI, cards, netbanking" : " · test mode, no real money"}</span></span>
             </label>
           </div>
         </fieldset>
@@ -78,9 +100,9 @@ export function RequestForm({ companyName, feeLabel, points, pointsCost, jobs, r
       </label>
 
       <button disabled={pending || !referrerId || !jobId} className="min-h-12 rounded-full bg-lime font-bold text-ground disabled:opacity-60">
-        {pending ? "Sending…" : "Send referral request"}
+        {pending ? "Working…" : payWith === "fee" && !chosen?.freeOnly && paymentsLive ? `Pay ${feeLabel} and send request` : "Send referral request"}
       </button>
-      <p className="text-[15px] text-muted">Refunded automatically if they decline or nobody refers you within 7 days. Real payments switch on in Phase 6.</p>
+      <p className="text-[15px] text-muted">Refunded automatically if they decline or nobody refers you within 7 days. Payments are handled securely by Razorpay; we never see your card or UPI details.</p>
       {msg && <p role="status" className={`rounded-xl p-4 ${msg.ok ? "bg-[#26331A] text-lime" : "bg-[#3A2020] text-ink"}`}>{msg.text}</p>}
     </form>
   );

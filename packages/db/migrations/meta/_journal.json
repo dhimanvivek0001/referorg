@@ -43,6 +43,13 @@
       "when": 1796178006272,
       "tag": "0005_referrer_verification",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796179257524,
+      "tag": "0006_payments",
+      "breakpoints": true
     }
   ]
 }

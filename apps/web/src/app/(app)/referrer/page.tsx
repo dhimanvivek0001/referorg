@@ -5,7 +5,7 @@ import { getReferrerInbox } from "@/lib/server/queries2";
 import { Card, PageHeader, rupees, statusLabel, statusTone } from "@/components/PageHeader";
 import { RespondButtons } from "./RespondButtons";
 import { VerifyForm } from "./VerifyForm";
-import { verifiedSince } from "@referorg/db";
+import { referrerEarnings, REFERRER_SHARE_PERCENT, verifiedSince } from "@referorg/db";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Referrer inbox | ReferOrg" };
@@ -37,6 +37,7 @@ export default async function ReferrerPage() {
   const open = inbox.requests.filter((r) => ["requested", "accepted"].includes(r.status));
   const done = inbox.requests.filter((r) => !["requested", "accepted"].includes(r.status));
   const p = inbox.profiles[0];
+  const earnings = await referrerEarnings(getDb(), user.id);
   const expired = !p.verifiedAt || p.verifiedAt < verifiedSince();
 
   return (
@@ -46,6 +47,19 @@ export default async function ReferrerPage() {
         {" "}· {p.completed} referred · {p.accepted} accepted · tier <b className="capitalize text-gold">{p.tier}</b> · up to {p.capacity} active requests.
       </PageHeader>
       <div className="flex flex-col gap-10 px-8 pb-14 pt-2">
+        <section className="flex flex-wrap gap-4">
+          <Card className="min-w-[220px] flex-1">
+            <div className="text-base text-muted">Earned, to be paid</div>
+            <div className="font-display text-[34px] font-black text-gold">{rupees(earnings.owedPaise)}</div>
+          </Card>
+          <Card className="min-w-[220px] flex-1">
+            <div className="text-base text-muted">Paid to you so far</div>
+            <div className="font-display text-[34px] font-black">{rupees(earnings.paidPaise)}</div>
+          </Card>
+          <Card className="min-w-[260px] flex-[2] text-base text-muted">
+            You get {REFERRER_SHARE_PERCENT}% of each fee once you mark the referral submitted. Payouts go out monthly to your UPI/bank.
+          </Card>
+        </section>
         {expired && (
           <section className="flex flex-col gap-3">
             <p className="text-base">Your verification is over 6 months old, so candidates can&apos;t send you new requests. Verify again to stay listed.</p>
