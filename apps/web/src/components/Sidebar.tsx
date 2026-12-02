@@ -13,6 +13,7 @@ const nav = [
   { href: "/decoder", label: "Rejection decoder" },
   { href: "/referrer", label: "Referrer inbox" },
   { href: "/profile", label: "Profile & CV" },
+  { href: "/employer", label: "For employers" },
 ];
 
 type Target = { slug: string; company: string; role: string; swatch: string };

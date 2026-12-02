@@ -101,3 +101,15 @@ export async function getSentMessages(userId: string) {
   const due = Date.now() - 5 * 864e5;
   return rows.map((r) => ({ ...r, sentAt: r.sentAt?.toISOString() ?? null, overdue: !!r.sentAt && r.sentAt.getTime() < due && r.count < 2 }));
 }
+
+/** Real reasons employers gave this candidate (never mixed up with AI estimates). */
+export async function getEmployerReasons(userId: string) {
+  const db = getDb();
+  return db.select({ id: rejectionReasons.id, category: rejectionReasons.category, detail: rejectionReasons.detail,
+    nearMiss: rejectionReasons.nearMiss, createdAt: rejectionReasons.createdAt, title: jobs.title, company: companies.name })
+    .from(rejectionReasons)
+    .innerJoin(applications, eq(applications.id, rejectionReasons.applicationId))
+    .innerJoin(jobs, eq(jobs.id, applications.jobId)).innerJoin(companies, eq(companies.id, jobs.companyId))
+    .where(and(eq(applications.userId, userId), eq(rejectionReasons.source, "employer")))
+    .orderBy(desc(rejectionReasons.createdAt)).limit(20);
+}

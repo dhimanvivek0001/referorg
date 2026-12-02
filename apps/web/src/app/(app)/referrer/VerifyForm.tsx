@@ -5,7 +5,7 @@ import { confirmWorkEmailCode, sendWorkEmailCode } from "./actions";
 const input = "min-h-12 w-full rounded-lg border border-line bg-ground px-4 text-base text-ink placeholder:text-muted";
 
 /** Two steps: work email + job title → 6-digit code. */
-export function VerifyForm({ compact = false }: { compact?: boolean }) {
+export function VerifyForm({ compact = false, purpose = "referrer" }: { compact?: boolean; purpose?: "referrer" | "employer" }) {
   const [pending, start] = useTransition();
   const [email, setEmail] = useState("");
   const [title, setTitle] = useState("");
@@ -14,19 +14,19 @@ export function VerifyForm({ compact = false }: { compact?: boolean }) {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const send = () => start(async () => {
-    const r = await sendWorkEmailCode(email, title);
+    const r = await sendWorkEmailCode(email, title, purpose);
     if (r.ok) { setSent({ id: r.verificationId, email: r.email, company: r.company, devCode: r.devCode }); setMsg(null); setCode(""); }
     else setMsg({ ok: false, text: r.error });
   });
   const confirm = () => start(async () => {
     if (!sent) return;
     const r = await confirmWorkEmailCode(sent.id, code);
-    setMsg(r.ok ? { ok: true, text: `You're verified at ${sent.company}. Requests will appear here.` } : { ok: false, text: r.error });
+    setMsg(r.ok ? { ok: true, text: purpose === "employer" ? `You're verified as hiring at ${sent.company}.` : `You're verified at ${sent.company}. Requests will appear here.` } : { ok: false, text: r.error });
   });
 
   return (
     <div className="flex max-w-xl flex-col gap-4 rounded-xl bg-card p-6">
-      {!compact && <h2 className="font-display text-[26px] font-extrabold">Verify your work email</h2>}
+      {!compact && <h2 className="font-display text-[26px] font-extrabold">{purpose === "employer" ? "Verify your hiring team email" : "Verify your work email"}</h2>}
       {!sent ? (
         <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); send(); }}>
           <label className="flex flex-col gap-1.5">
@@ -35,7 +35,7 @@ export function VerifyForm({ compact = false }: { compact?: boolean }) {
           </label>
           <label className="flex flex-col gap-1.5">
             <span className="font-semibold">Your job title</span>
-            <input className={input} required placeholder="e.g. Senior Data Analyst" value={title} onChange={(e) => setTitle(e.target.value)} />
+            <input className={input} required placeholder={purpose === "employer" ? "e.g. Talent Acquisition Lead" : "e.g. Senior Data Analyst"} value={title} onChange={(e) => setTitle(e.target.value)} />
           </label>
           <p className="text-base text-muted">We send a 6-digit code to this address. We never show your email to candidates.</p>
           <button disabled={pending} className="min-h-12 self-start rounded-full bg-lime px-6 font-bold text-ground disabled:opacity-60">

@@ -38,6 +38,7 @@ export const rejectionCategory = pgEnum("rejection_category", [
   "stronger_shortlist", "role_status", "resume_clarity", "interview_stage",
 ]);
 export const feedProvider = pgEnum("feed_provider", ["greenhouse", "lever", "ashby"]);
+export const introStatus = pgEnum("intro_status", ["requested", "accepted", "declined"]);
 export const rejectionSource = pgEnum("rejection_source", ["employer", "ai_estimate"]);
 
 const created = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -64,6 +65,7 @@ export const candidateProfiles = pgTable("candidate_profiles", {
   cvFileKey: text("cv_file_key"),             // pointer to encrypted file in object storage
   cvText: text("cv_text"),                    // plain-text CV the AI reads (user pastes or we extract)
   workAuthorisation: text("work_authorisation"),
+  openToPool: boolean("open_to_pool").notNull().default(false), // may employers find me in the near-miss pool?
   updatedAt: updated(),
 });
 
@@ -88,7 +90,7 @@ export const people = pgTable("people", {
   workEmail: text("work_email"),
   emailVerified: boolean("email_verified").notNull().default(false), // guessed emails stay false
   source: text("source").notNull(),            // e.g. "licensed:theorg", "career_page", "self_claimed"
-  claimedByUserId: uuid("claimed_by_user_id").references(() => users.id),
+  claimedByUserId: uuid("claimed_by_user_id").references(() => users.id, { onDelete: "set null" }),
   hiddenFromMap: boolean("hidden_from_map").notNull().default(false), // employee opt-out
   updatedAt: updated(),
 }, (t) => [index("people_company_idx").on(t.companyId)]);
@@ -182,6 +184,7 @@ export const emailVerifications = pgTable("email_verifications", {
   companyId: uuid("company_id").notNull().references(() => companies.id, { onDelete: "cascade" }),
   email: text("email").notNull(),
   jobTitle: text("job_title").notNull(),
+  purpose: text("purpose").notNull().default("referrer"), // "referrer" or "employer"
   codeHash: text("code_hash").notNull(),
   attempts: integer("attempts").notNull().default(0),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
@@ -296,6 +299,8 @@ export const rejectionReasons = pgTable("rejection_reasons", {
   category: rejectionCategory("category").notNull(),
   detail: text("detail"),
   source: rejectionSource("source").notNull(), // employer-given or AI estimate (labelled in UI)
+  givenByUserId: uuid("given_by_user_id").references(() => users.id, { onDelete: "set null" }), // employer who gave it
+  nearMiss: boolean("near_miss").notNull().default(false), // "strong candidate, just missed": feeds the near-miss pool
   createdAt: created(),
 }, (t) => [index("rejections_application_idx").on(t.applicationId)]);
 
@@ -350,3 +355,29 @@ export const jobLocks = pgTable("job_locks", {
   holder: text("holder").notNull(),
   lockedUntil: timestamp("locked_until", { withTimezone: true }).notNull(),
 });
+
+// ---------- employer side ----------
+/** People who hire at a company (recruiters, HR, hiring managers), verified by work email. */
+export const employerMembers = pgTable("employer_members", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  companyId: uuid("company_id").notNull().references(() => companies.id, { onDelete: "cascade" }),
+  jobTitle: text("job_title").notNull(),
+  verifiedAt: timestamp("verified_at", { withTimezone: true }).notNull(),
+  createdAt: created(),
+}, (t) => [uniqueIndex("employer_members_user_company_uq").on(t.userId, t.companyId)]);
+
+/** An employer asking to meet a near-miss candidate. The candidate's name stays hidden until they accept. */
+export const introRequests = pgTable("intro_requests", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  companyId: uuid("company_id").notNull().references(() => companies.id, { onDelete: "cascade" }),
+  candidateId: uuid("candidate_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  requestedByUserId: uuid("requested_by_user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  message: text("message").notNull(),
+  status: introStatus("status").notNull().default("requested"),
+  respondedAt: timestamp("responded_at", { withTimezone: true }),
+  createdAt: created(),
+}, (t) => [
+  uniqueIndex("intro_company_candidate_uq").on(t.companyId, t.candidateId), // one ask per company per person
+  index("intro_candidate_idx").on(t.candidateId, t.status),
+]);

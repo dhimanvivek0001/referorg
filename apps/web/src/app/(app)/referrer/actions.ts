@@ -18,10 +18,10 @@ export type SendCodeResult =
   | { ok: false; error: string };
 
 /** Step 1: email a 6-digit code to the work address. */
-export async function sendWorkEmailCode(email: string, jobTitle: string): Promise<SendCodeResult> {
-  const user = await requireUser("/referrer");
+export async function sendWorkEmailCode(email: string, jobTitle: string, purpose: "referrer" | "employer" = "referrer"): Promise<SendCodeResult> {
+  const user = await requireUser(purpose === "employer" ? "/employer" : "/referrer");
   try {
-    const v = await startWorkEmailVerification(getDb(), { userId: user.id, email, jobTitle });
+    const v = await startWorkEmailVerification(getDb(), { userId: user.id, email, jobTitle, purpose });
     await sendEmail(v.email, `Your ReferOrg code: ${v.code}`,
       `Hi ${user.fullName},\n\nYour code to verify that you work at ${v.company.name} is: ${v.code}\n\n` +
       `It expires in ${CODE_TTL_MINUTES} minutes. If you didn't ask for this, you can ignore this email.\n\n— ReferOrg`);
@@ -40,5 +40,6 @@ export async function confirmWorkEmailCode(verificationId: string, code: string)
   const user = await requireUser("/referrer");
   const res = await safely(() => confirmWorkEmail(getDb(), { userId: user.id, verificationId, code }), "You're verified!");
   revalidatePath("/referrer");
+  revalidatePath("/employer");
   return res;
 }

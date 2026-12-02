@@ -17,7 +17,8 @@
     "check-feeds": "tsx src/feeds.check.ts",
     "check-verify": "tsx src/verify.check.ts",
     "payouts": "tsx src/payouts-cli.ts",
-    "check-payments": "tsx src/payments.check.ts"
+    "check-payments": "tsx src/payments.check.ts",
+    "check-employer": "tsx src/employer.check.ts"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.4",

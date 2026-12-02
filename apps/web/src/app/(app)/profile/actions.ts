@@ -1,6 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { candidateProfiles, RuleError } from "@referorg/db";
+import { candidateProfiles, respondIntro, RuleError } from "@referorg/db";
 import { getDb } from "@/lib/server/db";
 import { requireUser } from "@/lib/server/auth";
 import { safely } from "@/lib/server/action";
@@ -22,4 +22,22 @@ export async function saveProfile(input: { headline: string; years: string; citi
     await getDb().insert(candidateProfiles).values(values).onConflictDoUpdate({ target: candidateProfiles.userId, set: values });
     revalidatePath("/profile");
   }, "Saved. Fit scores will update when you open a company map.");
+}
+
+/** Near-miss pool: candidates choose whether employers can find them (anonymously). */
+export async function setOpenToPool(open: boolean) {
+  const user = await requireUser("/profile");
+  return safely(async () => {
+    await getDb().insert(candidateProfiles).values({ userId: user.id, openToPool: open })
+      .onConflictDoUpdate({ target: candidateProfiles.userId, set: { openToPool: open, updatedAt: new Date() } });
+    revalidatePath("/profile");
+  }, open ? "You're in the pool. Employers can ask for an intro; they won't see your name unless you accept." : "You're out of the pool.");
+}
+
+export async function answerIntro(introId: string, accept: boolean) {
+  const user = await requireUser("/profile");
+  const res = await safely(() => respondIntro(getDb(), { candidateId: user.id, introId, accept }),
+    accept ? "Accepted. They can now see your name and email." : "Declined. They won't see who you are.");
+  revalidatePath("/profile");
+  return res;
 }

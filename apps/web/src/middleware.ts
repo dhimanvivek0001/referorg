@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PROTECTED = ["/agents", "/home", "/referrals", "/referrer", "/tracker", "/decoder", "/profile"];
+const PROTECTED = ["/agents", "/home", "/referrals", "/referrer", "/tracker", "/decoder", "/profile", "/employer"];
 
 /** Keeps the login session fresh and sends signed-out users to /login for private pages. */
 export async function middleware(req: NextRequest) {

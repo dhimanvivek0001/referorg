@@ -11,7 +11,7 @@
 import { createHash, randomInt, timingSafeEqual } from "node:crypto";
 import { and, count, eq, gt, isNotNull, ne, or, sql } from "drizzle-orm";
 import type { Db } from "./index";
-import { companies, emailVerifications, people, referrers, users } from "./schema";
+import { companies, emailVerifications, employerMembers, people, referrers, users } from "./schema";
 import { RuleError } from "./services";
 
 export const CODE_TTL_MINUTES = 15;
@@ -48,22 +48,36 @@ export async function companyForDomain(db: Db, domain: string) {
   return null;
 }
 
+export type VerifyPurpose = "referrer" | "employer";
+
+/** Employer access shows applicants, so it's only for people who hire. (A later phase adds admin approval on top.) */
+const HIRING_TITLE = /\b(recruit\w*|talent|hr|human resources|people (ops|operations|partner)|hiring|manager|head|director|lead|vp|vice president|founder|co-?founder|ceo|cto|coo|cfo|chief|partner|principal)\b/i;
+export const looksLikeHiringTitle = (title: string) => HIRING_TITLE.test(title);
+
 const hashCode = (id: string, code: string) => createHash("sha256").update(`${id}:${code}`).digest("hex");
 
 /** Step 1: check the email and create a code. The caller emails the code; we never store it in plain text. */
-export async function startWorkEmailVerification(db: Db, input: { userId: string; email: string; jobTitle: string }) {
+export async function startWorkEmailVerification(db: Db, input: { userId: string; email: string; jobTitle: string; purpose?: VerifyPurpose }) {
+  const purpose: VerifyPurpose = input.purpose ?? "referrer";
   const { email, domain } = normaliseEmail(input.email);
   const jobTitle = input.jobTitle.trim().slice(0, 120);
   if (jobTitle.length < 2) throw new RuleError("Add your job title, e.g. Senior Data Analyst.");
+  if (purpose === "employer" && !looksLikeHiringTitle(jobTitle)) {
+    throw new RuleError("Employer access is for recruiters, HR and hiring managers. Employees can join as referrers instead.");
+  }
   if (FREE_EMAIL.has(domain)) throw new RuleError("Please use your work email, not a personal one like Gmail.");
 
   const company = await companyForDomain(db, domain);
   if (!company) throw new RuleError(`We don't support ${domain} yet. Tell us your company and we'll add it.`);
 
-  const [already] = await db.select({ id: referrers.id }).from(referrers).where(and(
-    eq(referrers.userId, input.userId), eq(referrers.companyId, company.id),
-    isNotNull(referrers.workEmailVerifiedAt), gt(referrers.workEmailVerifiedAt, verifiedSince()),
-  )).limit(1);
+  const [already] = purpose === "employer"
+    ? await db.select({ id: employerMembers.id }).from(employerMembers).where(and(
+        eq(employerMembers.userId, input.userId), eq(employerMembers.companyId, company.id), gt(employerMembers.verifiedAt, verifiedSince()),
+      )).limit(1)
+    : await db.select({ id: referrers.id }).from(referrers).where(and(
+        eq(referrers.userId, input.userId), eq(referrers.companyId, company.id),
+        isNotNull(referrers.workEmailVerifiedAt), gt(referrers.workEmailVerifiedAt, verifiedSince()),
+      )).limit(1);
   if (already) throw new RuleError(`You're already verified at ${company.name}.`);
 
   const [taken] = await db.select({ id: people.id }).from(people).where(and(
@@ -82,7 +96,7 @@ export async function startWorkEmailVerification(db: Db, input: { userId: string
 
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
   const [row] = await db.insert(emailVerifications).values({
-    userId: input.userId, companyId: company.id, email, jobTitle, codeHash: "pending",
+    userId: input.userId, companyId: company.id, email, jobTitle, purpose, codeHash: "pending",
     expiresAt: new Date(Date.now() + CODE_TTL_MINUTES * 60_000),
   }).returning({ id: emailVerifications.id });
   await db.update(emailVerifications).set({ codeHash: hashCode(row.id, code) }).where(eq(emailVerifications.id, row.id));
@@ -137,8 +151,13 @@ export async function confirmWorkEmail(db: Db, input: { userId: string; verifica
     }
 
     const now = new Date();
+    if (v.purpose === "employer") {
+      await tx.insert(employerMembers).values({ userId: user.id, companyId: company.id, jobTitle: v.jobTitle, verifiedAt: now })
+        .onConflictDoUpdate({ target: [employerMembers.userId, employerMembers.companyId], set: { verifiedAt: now, jobTitle: v.jobTitle } });
+      return { company: { name: company.name, slug: company.slug }, purpose: "employer" as const };
+    }
     await tx.insert(referrers).values({ userId: user.id, companyId: company.id, personId, workEmailVerifiedAt: now })
       .onConflictDoUpdate({ target: [referrers.userId, referrers.companyId], set: { personId, workEmailVerifiedAt: now } });
-    return { company: { name: company.name, slug: company.slug } };
+    return { company: { name: company.name, slug: company.slug }, purpose: "referrer" as const };
   });
 }
