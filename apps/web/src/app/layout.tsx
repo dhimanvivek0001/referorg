@@ -1,10 +1,15 @@
 import type { Metadata } from "next";
 import "./globals.css";
 
+const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").replace(/\/$/, "");
+const DESCRIPTION = "Get a job referral at the company you want. See who recruits for the role, who to contact first, and the best route in — free.";
+
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
   title: "ReferOrg — Job Referrals & Company Org Maps",
-  description:
-    "Get a job referral at the company you want. See who recruits for the role, who to contact first, and the best route in — free.",
+  description: DESCRIPTION,
+  openGraph: { type: "website", siteName: "ReferOrg", title: "ReferOrg — Every company has a way in", description: DESCRIPTION, locale: "en_IN" },
+  twitter: { card: "summary", title: "ReferOrg — Every company has a way in", description: DESCRIPTION },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

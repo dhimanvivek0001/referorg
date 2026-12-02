@@ -37,7 +37,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             <Link href={safeNext} className="rounded-full bg-lime px-5 py-3 text-center font-bold text-ground">Continue as demo user</Link>
           </div>
         )}
-        <p className="text-[15px] text-muted">By continuing you agree to the Terms and Privacy Policy. We never post or message anyone without your approval.</p>
+        <p className="text-[15px] text-muted">By continuing you agree to the <Link href="/terms" className="underline">Terms</Link> and <Link href="/privacy" className="underline">Privacy Policy</Link>. We never post or message anyone without your approval.</p>
       </div>
     </div>
   );

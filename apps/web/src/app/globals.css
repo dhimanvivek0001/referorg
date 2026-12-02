@@ -26,3 +26,11 @@ body { font-family: var(--font-sans); font-size: 18px; line-height: 1.6; }
     radial-gradient(90% 80% at 10% 0%, rgba(242,193,78,.42) 0%, rgba(242,193,78,0) 60%),
     linear-gradient(180deg, #1f6b4f 0%, #15503c 38%, #1b2e26 72%, #17171b 100%);
 }
+
+/* Terms / Privacy: comfortable reading */
+.legal h2 { font-family: var(--font-display); font-size: 28px; font-weight: 800; margin-top: 1.5rem; }
+.legal h3 { font-size: 20px; font-weight: 700; margin-top: 0.5rem; }
+.legal p, .legal li { font-size: 18px; line-height: 1.7; }
+.legal ul { list-style: disc; padding-left: 1.4rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.legal a { text-decoration: underline; }
+.legal .draft { border: 1px solid var(--color-gold); border-radius: 12px; padding: 14px 16px; color: var(--color-gold); }

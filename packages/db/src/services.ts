@@ -114,6 +114,8 @@ async function refund(tx: Db, req: typeof referralRequests.$inferSelect, reason:
   if (req.feePaise > 0) await queueRefundForRequest(tx, req); // the worker sends it to Razorpay
   return req.feePaise > 0 ? ("refunded" as const) : req.escrowStatus;
 }
+/** Exported for account deletion: refunds a request that won't happen. */
+export const refundRequest = refund;
 
 export async function referrerRespond(db: Db, input: {
   referrerUserId: string; requestId: string; action: "accept" | "decline" | "submit";

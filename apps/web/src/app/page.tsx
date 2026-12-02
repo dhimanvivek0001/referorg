@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { SiteFooter } from "@/components/SiteFooter";
 import { Logo } from "@/components/Logo";
 
 // Public landing page (SEO entry point). The app lives under /map, /agents, etc.
@@ -36,6 +37,7 @@ export default function Landing() {
           </div>
         ))}
       </section>
+      <SiteFooter />
     </div>
   );
 }

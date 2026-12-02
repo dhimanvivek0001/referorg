@@ -3,6 +3,7 @@ import { getProfile } from "@/lib/server/ai";
 import { PageHeader } from "@/components/PageHeader";
 import { ProfileForm } from "./ProfileForm";
 import { PoolAndIntros } from "./PoolAndIntros";
+import { YourData } from "./YourData";
 import { myIntroRequests } from "@referorg/db";
 import { getDb } from "@/lib/server/db";
 
@@ -23,6 +24,7 @@ export default async function ProfilePage() {
           roles: (p?.targetRoles ?? []).join(", "), salaryFloor: p?.salaryFloorInr?.toString() ?? "", cv: p?.cvText ?? "",
         }} />
         <PoolAndIntros open={p?.openToPool ?? false} intros={intros.map((i) => ({ ...i, createdAt: i.createdAt.toISOString() }))} />
+        <YourData />
       </div>
     </>
   );
