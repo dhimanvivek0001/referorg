@@ -14,3 +14,4 @@ export function createDb(url = process.env.DATABASE_URL) {
 
 export type Db = ReturnType<typeof createDb>;
 export * from "./services";
+export * from "./feeds";

@@ -12,7 +12,9 @@
     "seed": "tsx src/seed.ts",
     "typecheck": "tsc --noEmit",
     "check": "tsx src/services.check.ts",
-    "sample-descriptions": "tsx src/sample-descriptions.ts"
+    "sample-descriptions": "tsx src/sample-descriptions.ts",
+    "feeds": "tsx src/feeds-cli.ts",
+    "check-feeds": "tsx src/feeds.check.ts"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.4",

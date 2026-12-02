@@ -6,7 +6,7 @@ import { ContactsPanel } from "@/components/ContactsPanel";
 import { OrgTree } from "@/components/OrgTree";
 import { FitPanel } from "./FitPanel";
 
-type Props = { params: Promise<{ company: string }> };
+type Props = { params: Promise<{ company: string }>; searchParams: Promise<{ job?: string }> };
 
 // SEO: every company map is its own page with a keyword-rich title.
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -21,9 +21,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export const revalidate = 300; // cache each map page for 5 minutes (fast + cheap at scale)
 
-export default async function CompanyMapPage({ params }: Props) {
+export default async function CompanyMapPage({ params, searchParams }: Props) {
   const { company } = await params;
-  const m = await getCompanyMap(company);
+  const { job } = await searchParams;
+  const m = await getCompanyMap(company, job);
   if (!m) notFound();
 
   return (
@@ -60,6 +61,11 @@ export default async function CompanyMapPage({ params }: Props) {
         </button>
         <span className="font-semibold">Start route</span>
         <Link href={`/referrals?company=${m.slug}`} className="rounded-full border border-[#727272] px-5 py-2.5 text-base font-semibold">Ask for referral</Link>
+        {m.applyUrl && (
+          <a href={m.applyUrl} target="_blank" rel="noopener noreferrer" className="rounded-full border border-[#727272] px-5 py-2.5 text-base font-semibold">
+            Apply on company site ↗
+          </a>
+        )}
         <button className="rounded-full border border-[#727272] px-5 py-2.5 text-base font-semibold">Save target</button>
         <div className="ml-auto flex flex-wrap gap-2">
           <span className="rounded-md bg-card-2 px-3 py-2 text-base">Cheapest route <b className="text-lime">₹0</b></span>
@@ -68,6 +74,18 @@ export default async function CompanyMapPage({ params }: Props) {
 
       <div className="flex flex-col gap-14 px-8 pb-12">
         {m.jobId && <FitPanel jobId={m.jobId} />}
+        {m.otherJobs.length > 0 && (
+          <section className="flex flex-col gap-3">
+            <h2 className="font-display text-[24px] font-extrabold">More open roles at {m.company}</h2>
+            <div className="flex flex-wrap gap-2">
+              {m.otherJobs.map((o) => (
+                <Link key={o.id} href={`/map/${m.slug}?job=${o.id}`} className="rounded-full border border-[#727272] px-4 py-2 text-base">
+                  {o.title}{o.city ? <span className="text-muted"> · {o.city}</span> : null}
+                </Link>
+              ))}
+            </div>
+          </section>
+        )}
         <section className="flex flex-col gap-4">
           <h2 className="font-display text-[32px] font-extrabold">Best routes in</h2>
           <div className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-4">

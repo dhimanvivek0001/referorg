@@ -22,7 +22,9 @@ function draftFor(name: string, kind: string, role: string, company: string) {
 }
 
 /** Everything the Company Map page needs, for the company's first open job. */
-export async function getCompanyMap(slug: string): Promise<CompanyMap | null> {
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function getCompanyMap(slug: string, jobId?: string): Promise<CompanyMap | null> {
   const db = getDb();
   const [company] = await db.select().from(companies).where(eq(companies.slug, slug)).limit(1);
   if (!company) return null;
@@ -30,7 +32,14 @@ export async function getCompanyMap(slug: string): Promise<CompanyMap | null> {
   const [job] = await db.select().from(jobs)
     .where(and(eq(jobs.companyId, company.id), eq(jobs.isOpen, true)))
     // Prefer the job we've mapped people for, then the newest (jobs without a date go last).
-    .orderBy(desc(sql`exists (select 1 from job_contacts jc where jc.job_id = ${jobs.id})`), sql`${jobs.postedAt} desc nulls last`).limit(1);
+    // The job the person clicked comes first; else the job we've mapped people for, then the newest.
+    .orderBy(
+      ...(jobId && UUID_RE.test(jobId) ? [desc(sql`${jobs.id} = ${jobId}`)] : []),
+      desc(sql`exists (select 1 from job_contacts jc where jc.job_id = ${jobs.id})`), sql`${jobs.postedAt} desc nulls last`).limit(1);
+  const otherJobs = await db.select({ id: jobs.id, title: jobs.title, city: jobs.city }).from(jobs)
+    .where(and(eq(jobs.companyId, company.id), eq(jobs.isOpen, true)))
+    .orderBy(sql`${jobs.postedAt} desc nulls last`).limit(13)
+    .then((rows) => rows.filter((r) => r.id !== job?.id).slice(0, 12));
 
   const contactRows = job
     ? await db.select({ jc: jobContacts, p: people }).from(jobContacts)
@@ -92,6 +101,8 @@ export async function getCompanyMap(slug: string): Promise<CompanyMap | null> {
     workMode: job?.workMode ?? "",
     postedDaysAgo: job?.postedAt ? Math.max(0, Math.round((Date.now() - job.postedAt.getTime()) / 864e5)) : 0,
     jobId: job?.id ?? null,
+    applyUrl: job?.applyUrl ?? null,
+    otherJobs,
     fitScore: null,
     routes,
     contacts,

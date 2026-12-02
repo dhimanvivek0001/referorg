@@ -29,6 +29,8 @@ export interface TreeNode {
 }
 
 export interface CompanyMap {
+  applyUrl: string | null;
+  otherJobs: { id: string; title: string; city: string | null }[];
   slug: string;
   company: string;
   role: string;

@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import {
   applications, companies, jobs, people, referralRequests, referrers, rejectionReasons, users,
 } from "@referorg/db";
@@ -12,11 +12,16 @@ export async function getSidebarTargets() {
   return rows.map((r, i) => ({ slug: r.slug, company: r.name, role: r.city ?? "", swatch: swatches[i % swatches.length] }));
 }
 
-export async function getOpenJobs(city?: string) {
+export async function getOpenJobs(city?: string, q?: string) {
   const db = getDb();
-  const where = city ? and(eq(jobs.isOpen, true), eq(jobs.city, city)) : eq(jobs.isOpen, true);
+  const term = (q ?? "").trim().slice(0, 60).replace(/[%_\\]/g, "");
+  const where = and(
+    eq(jobs.isOpen, true),
+    city ? ilike(jobs.city, `${city.replace(/[%_\\]/g, "")}%`) : undefined,
+    term ? or(ilike(jobs.title, `%${term}%`), ilike(companies.name, `%${term}%`)) : undefined,
+  );
   return db.select({ id: jobs.id, title: jobs.title, city: jobs.city, workMode: jobs.workMode, postedAt: jobs.postedAt,
-    company: companies.name, slug: companies.slug, tier: companies.tier })
+    applyUrl: jobs.applyUrl, company: companies.name, slug: companies.slug, tier: companies.tier })
     .from(jobs).innerJoin(companies, eq(companies.id, jobs.companyId))
     .where(where).orderBy(sql`${jobs.postedAt} desc nulls last`, desc(jobs.createdAt)).limit(100);
 }

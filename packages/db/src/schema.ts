@@ -37,6 +37,7 @@ export const rejectionCategory = pgEnum("rejection_category", [
   "skills_gap", "experience_level", "domain_mismatch", "logistics", "salary",
   "stronger_shortlist", "role_status", "resume_clarity", "interview_stage",
 ]);
+export const feedProvider = pgEnum("feed_provider", ["greenhouse", "lever", "ashby"]);
 export const rejectionSource = pgEnum("rejection_source", ["employer", "ai_estimate"]);
 
 const created = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -117,6 +118,7 @@ export const jobs = pgTable("jobs", {
   description: text("description"),
   applyUrl: text("apply_url"),                 // official career site only
   source: text("source").notNull(),            // e.g. "greenhouse", "lever", "career_page"
+  externalId: text("external_id"),             // the job's id on its source board (null for hand-added jobs)
   postedAt: timestamp("posted_at", { withTimezone: true }),
   closesAt: timestamp("closes_at", { withTimezone: true }),
   isOpen: boolean("is_open").notNull().default(true),
@@ -124,7 +126,24 @@ export const jobs = pgTable("jobs", {
 }, (t) => [
   uniqueIndex("jobs_company_slug_uq").on(t.companyId, t.slug),
   index("jobs_open_city_idx").on(t.isOpen, t.city),
+  uniqueIndex("jobs_source_external_uq").on(t.source, t.externalId),
 ]);
+
+/**
+ * Public company job boards we read every few hours (Greenhouse, Lever, Ashby).
+ * Only official, public boards: every job keeps its official apply link.
+ */
+export const jobSources = pgTable("job_sources", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  companyId: uuid("company_id").notNull().references(() => companies.id, { onDelete: "cascade" }),
+  provider: feedProvider("provider").notNull(),
+  boardToken: text("board_token").notNull(),  // e.g. "groww" in boards-api.greenhouse.io/v1/boards/groww/jobs
+  enabled: boolean("enabled").notNull().default(true),
+  lastFetchedAt: timestamp("last_fetched_at", { withTimezone: true }),
+  lastError: text("last_error"),
+  lastJobCount: integer("last_job_count"),
+  createdAt: created(),
+}, (t) => [uniqueIndex("job_sources_board_uq").on(t.provider, t.boardToken)]);
 
 /** The ranked "who to contact first" list for one job. */
 export const jobContacts = pgTable("job_contacts", {

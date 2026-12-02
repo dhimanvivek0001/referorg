@@ -29,6 +29,13 @@
       "when": 1796171087227,
       "tag": "0003_worker_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796174408216,
+      "tag": "0004_job_feeds",
+      "breakpoints": true
     }
   ]
 }

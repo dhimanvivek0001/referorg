@@ -9,8 +9,8 @@
 import { config } from "dotenv";
 config({ path: "../../.env" });
 
-import { createDb } from "@referorg/db";
-import { getClient, runCycle } from "@referorg/ai";
+import { createDb, syncDueSources } from "@referorg/db";
+import { acquireLease, getClient, runCycle } from "@referorg/ai";
 
 const minutes = Math.max(1, Number(process.env.WORKER_INTERVAL_MINUTES ?? 15));
 const once = process.argv.includes("--once");
@@ -20,6 +20,21 @@ let timer: NodeJS.Timeout | undefined;
 
 async function tick() {
   const started = Date.now();
+  // 1) Fresh jobs first (each board at most every FEED_INTERVAL_HOURS), so agents score the newest roles.
+  try {
+    const release = await acquireLease(db, "job-feeds", 30);
+    if (release) {
+      try {
+        const feeds = await syncDueSources(db);
+        for (const f of feeds) console.log(f.ok
+          ? `[feeds] ${f.source}: ${f.india} India jobs · ${f.added} new · ${f.closed} closed`
+          : `[feeds] ${f.source} failed: ${f.error}`);
+      } finally { await release(); }
+    }
+  } catch (e) {
+    console.error("[feeds] failed (will retry next time):", e);
+  }
+  // 2) Refunds, agents, follow-ups.
   try {
     const r = await runCycle(db);
     const took = ((Date.now() - started) / 1000).toFixed(1);
