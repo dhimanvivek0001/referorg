@@ -14,7 +14,12 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
   const db = getDb();
 
   if (!authEnabled) {
-    // Demo mode: no login set up yet, act as the sample candidate from the seed data.
+    // Never on the live site: every visitor would share the sample account.
+    if (process.env.NODE_ENV === "production" && process.env.ALLOW_DEMO_MODE !== "1") {
+      console.error("[auth] Supabase keys missing in production: login disabled. Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY.");
+      return null;
+    }
+    // Demo mode (your laptop only): no login set up yet, act as the sample candidate from the seed data.
     const [u] = await db.select().from(users).where(eq(users.email, DEMO_EMAIL)).limit(1);
     return u ? { id: u.id, email: u.email, fullName: u.fullName, demo: true } : null;
   }
