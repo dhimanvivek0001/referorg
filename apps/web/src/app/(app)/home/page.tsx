@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/server/auth";
 import { getDb } from "@/lib/server/db";
-import { ensureWelcomePoints, expireStaleRequests, pointsBalance, REFERRAL_POINTS_COST } from "@referorg/db";
+import { ensureWelcomePoints, expireStaleRequests, pointsBalance, REFERRAL_POINTS_COST, unreadNotifications } from "@referorg/db";
 import { getAgentsDashboard } from "@/lib/server/queries";
-import { getMyApplications, getMyReferralRequests, getOpenJobs } from "@/lib/server/queries2";
+import { getMyApplications, getMyReferralRequests, getOpenJobs, getSentMessages } from "@/lib/server/queries2";
+import { FollowUps, Notifications } from "./HomeWidgets";
 import { Card, statusLabel, statusTone } from "@/components/PageHeader";
 
 export const dynamic = "force-dynamic";
@@ -15,9 +16,9 @@ export default async function HomePage() {
   await ensureWelcomePoints(db, user.id);
   await expireStaleRequests(db); // Phase 5 moves this to the background worker
 
-  const [points, agents, apps, refs, jobs] = await Promise.all([
+  const [points, agents, apps, refs, jobs, notes, sent] = await Promise.all([
     pointsBalance(db, user.id), getAgentsDashboard(user.id), getMyApplications(user.id),
-    getMyReferralRequests(user.id), getOpenJobs(),
+    getMyReferralRequests(user.id), getOpenJobs(), unreadNotifications(db, user.id), getSentMessages(user.id),
   ]);
   const first = user.fullName.split(" ")[0];
   const interviews = apps.filter((a) => ["interview", "offer", "hired"].includes(a.status)).length;
@@ -39,6 +40,8 @@ export default async function HomePage() {
           <Stat label="Access points" value={points} tone="text-gold" hint={`= ${Math.floor(points / REFERRAL_POINTS_COST)} free referral requests`} />
         </div>
 
+        <Notifications notes={notes.map((n) => ({ id: n.id, title: n.title, body: n.body, link: n.link, kind: n.kind }))} />
+
         <section className="flex flex-col gap-4">
           <h2 className="font-display text-[32px] font-extrabold">Do this next</h2>
           <div className="grid grid-cols-[repeat(auto-fit,minmax(280px,1fr))] gap-4">
@@ -47,6 +50,8 @@ export default async function HomePage() {
             <NextCard href="/decoder" title="Decode a rejection" text="Paste a &quot;we regret&quot; email and see what to fix first." />
           </div>
         </section>
+
+        <FollowUps msgs={sent} />
 
         <div className="flex flex-wrap items-start gap-7">
           <section className="flex min-w-0 flex-[1_1_420px] flex-col gap-3">

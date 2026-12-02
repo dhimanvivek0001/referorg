@@ -1,12 +1,13 @@
 # ReferOrg — Job referrals, mapped
 
-**Phase 4: AI.** Profile & CV, fit score per job, CV tailoring, AI outreach drafts and an AI rejection decoder, with free fallbacks when no key is set. Built on **Phase 3: the full app.** Home, Find jobs, Company maps, Referrals (points or held fee, auto-refund), Referrer inbox, Apply agents (create/pause/stop), Tracker and Rejection decoder — all on the real database.
+**Phase 5: background worker.** Agents search on their own, stale referral requests are refunded, follow-up reminders and in-app notifications. Built on **Phase 4: AI.** Profile & CV, fit score per job, CV tailoring, AI outreach drafts and an AI rejection decoder, with free fallbacks when no key is set. Built on **Phase 3: the full app.** Home, Find jobs, Company maps, Referrals (points or held fee, auto-refund), Referrer inbox, Apply agents (create/pause/stop), Tracker and Rejection decoder — all on the real database.
 
 ## What's inside
 
 ```
 apps/
-  web/            Next.js web app (landing, Company Map, Apply agents)
+  web/            Next.js web app (all screens)
+  worker/         Background worker: agents, refunds, follow-up reminders
 packages/
   db/             The database: tables (schema.ts), migrations, sample data, business rules
   ai/             Claude wrapper, prompts, safety checks and free fallbacks
@@ -79,8 +80,8 @@ Safety rules built into the database itself:
 | **2** | **Login (Supabase Auth) + Company Map and Agents pages on real data** | ✅ |
 | **3** | **Home, Jobs, Referrals, Referrer inbox, Tracker, Rejection decoder, New agent** | ✅ |
 | **4** | **AI: fit score, CV tailoring, outreach drafts, smarter rejection decoder (Claude API)** | ✅ |
-| 5 | Worker + queue: real agents, follow-ups, stop switch | Next |
-| 6 | Payments: Razorpay held payments and payouts (after legal check) | |
+| **5** | **Worker: agents search on their own, refunds, follow-ups, notifications** | ✅ |
+| 6 | Payments: Razorpay held payments and payouts (after legal check) | Next |
 | 7 | Launch: Vercel + AWS Mumbai, referorg.com, SEO company pages, monitoring | |
 
 ## Business rules (packages/db/src/services.ts)
@@ -107,3 +108,23 @@ All rules live in one file so the web app, the future worker and the mobile app 
 - Every call is logged in `ai_usage` (tokens per user per feature) so you can see costs.
 - No `ANTHROPIC_API_KEY`? Everything still works with rule-based estimates, clearly labelled "quick estimate".
 - Checks without spending money: `npm run check -w @referorg/ai`.
+
+## Background worker (apps/worker)
+
+Run it in a **second terminal** next to `npm run dev`:
+
+```bash
+npm run worker        # runs every 15 minutes until you press Ctrl + C
+npm run worker:once   # one run, then exits (good for testing)
+```
+
+Each cycle:
+1. **Refunds** referral requests nobody answered within 7 days (and tells the candidate).
+2. **Runs every running agent:** finds open jobs matching its role and cities, scores fit, and queues matches at or above its minimum fit in "Waiting for your OK", never more than its daily limit, never the same job twice. It re-checks **Stop** right before every write.
+3. **Follow-up reminders** for messages with no reply after 5 days (max 2 per person).
+
+Safe at scale: a lease lock means only one worker runs a cycle at a time, even with many copies running; if one crashes, its lease expires and another takes over. One user's error never stops the rest.
+
+Settings: `WORKER_INTERVAL_MINUTES` in `.env` (default 15). The Agents page also has **Find jobs now** (max once per 2 minutes).
+
+Checks: `npm run check-agents -w @referorg/ai` (uses a test database and a fake AI).

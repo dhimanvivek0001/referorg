@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
-import { draftForContact } from "@/app/(app)/map/[company]/actions";
+import { draftForContact, markSent } from "@/app/(app)/map/[company]/actions";
 import type { Confidence, Contact } from "@/lib/types";
 
 const badge: Record<Confidence, string> = {
@@ -66,8 +66,14 @@ export function ContactsPanel({ contacts }: { contacts: Contact[] }) {
           <button onClick={writeWithAi} disabled={pending} className="min-h-11 flex-1 rounded-full bg-lime font-bold text-ground disabled:opacity-60">{pending ? "Writing…" : "Write with AI"}</button>
           <button onClick={() => navigator.clipboard?.writeText(draft)} className="min-h-11 flex-1 rounded-full border border-[#727272] font-semibold">Copy</button>
         </div>
+        <button disabled={pending} onClick={() => start(async () => {
+          const r = await markSent(sel.id, draft);
+          if ("ok" in r) setNote(r.message);
+          else if ("needsLogin" in r) setNote(<Link href="/login" className="text-lime">Sign in to track messages →</Link>);
+          else setNote(r.error);
+        })} className="min-h-11 rounded-full border border-line font-semibold text-muted hover:border-lime hover:text-ink disabled:opacity-60">I sent this message</button>
         {note && <p role="status" className="text-[15px]">{note}</p>}
-        <p className="text-[15px] text-muted">Nothing is sent without your approval. Sending from ReferOrg arrives in a later phase; copy it for now.</p>
+        <p className="text-[15px] text-muted">Nothing is sent without your approval. Copy it, send it from your email or LinkedIn, then tap “I sent this message” to get follow-up reminders.</p>
       </aside>
     </div>
   );

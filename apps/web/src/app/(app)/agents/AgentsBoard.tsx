@@ -3,6 +3,7 @@ import { useTransition } from "react";
 import type { Agent, AgentStatus, QueueItem } from "@/lib/types";
 import { decideApplication, setAgentStatus, setAllAgents } from "./actions";
 import { NewAgentForm } from "./NewAgentForm";
+import { RunNowButton } from "./RunNowButton";
 
 const look: Record<AgentStatus, { pill: string; label: string; btn: string; btnLabel: string; border: string }> = {
   running: { pill: "bg-lime text-ground", label: "Running", btn: "bg-ink", btnLabel: "Pause", border: "border-[#3E5A2A]" },
@@ -31,13 +32,14 @@ export function AgentsBoard({ agents, queue, stats }: Props) {
           <h1 className="flex-[1_1_480px] font-display text-[clamp(40px,5.5vw,68px)] font-black leading-[1.04] tracking-tight">
             One agent per role. You stay in charge.
           </h1>
+          <RunNowButton />
           <button disabled={pending || agents.length === 0} onClick={() => run(() => setAllAgents(anyRunning ? "stopped" : "running"))}
             className={`min-h-[52px] rounded-full border-2 border-ink px-6 text-[17px] font-bold disabled:opacity-60 ${anyRunning ? "text-ink" : "bg-lime text-ground"}`}>
             {anyRunning ? "Stop all agents" : "Resume all agents"}
           </button>
         </div>
         <p className="max-w-3xl text-[#E6F0EA]">
-          Each agent finds matching jobs, tailors your CV, and applies only through official career sites. Pause or stop any of them in one tap.
+          Running agents search every 15 minutes and put good matches in &ldquo;Waiting for your OK&rdquo;. Nothing is submitted without you: automatic applying turns on only when official career-site connections go live.
         </p>
       </header>
 

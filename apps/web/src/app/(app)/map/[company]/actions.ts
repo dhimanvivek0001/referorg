@@ -1,6 +1,6 @@
 "use server";
 import { and, eq } from "drizzle-orm";
-import { jobContacts, outreachMessages, people, RuleError } from "@referorg/db";
+import { jobContacts, markMessageSent, outreachMessages, people, RuleError } from "@referorg/db";
 import { tailorCv, writeDraft, type ContactKind } from "@referorg/ai";
 import { getDb } from "@/lib/server/db";
 import { getCurrentUser } from "@/lib/server/auth";
@@ -64,5 +64,19 @@ export async function draftForContact(jobContactId: string) {
     // Saved as a draft. Nothing is ever sent without the user's approval.
     await db.insert(outreachMessages).values({ userId: g.user.id, personId: row.p.id, jobId: job.id, channel: "draft", body: `${d.subject}\n\n${d.body}` });
     return { subject: d.subject, body: d.body, ai: d.engine !== "rules" };
+  } catch (e) { return fail(e); }
+}
+
+/** The user sent the message themselves (copy-paste). We track it so we can remind them to follow up. */
+export async function markSent(jobContactId: string, body: string) {
+  const user = await getCurrentUser();
+  if (!user) return { needsLogin: true } as const;
+  try {
+    const db = getDb();
+    const [row] = await db.select({ jc: jobContacts, p: people }).from(jobContacts).innerJoin(people, eq(people.id, jobContacts.personId))
+      .where(eq(jobContacts.id, jobContactId)).limit(1);
+    if (!row) throw new RuleError("Contact not found.");
+    await markMessageSent(db, { userId: user.id, personId: row.p.id, jobId: row.jc.jobId, channel: "manual", body });
+    return { ok: true, message: `Tracked. We'll remind you to follow up with ${row.p.fullName.split(" ")[0]} in 5 days if there's no reply.` } as const;
   } catch (e) { return fail(e); }
 }

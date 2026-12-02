@@ -2,10 +2,10 @@
  * Business rules live here, not in pages. Web pages, the future worker and the future mobile app
  * all call these same functions, so a rule (e.g. "refund if nobody refers you") exists exactly once.
  */
-import { and, count, eq, inArray, lt, sum } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNull, lt, sum } from "drizzle-orm";
 import type { Db } from "./index";
 import {
-  agents, applications, companies, jobs, pointsLedger, referralRequests, referrers, rejectionReasons,
+  agents, applications, companies, jobs, notifications, outreachMessages, pointsLedger, referralRequests, referrers, rejectionReasons,
 } from "./schema";
 
 export const WELCOME_POINTS = 420;
@@ -126,6 +126,11 @@ export async function expireStaleRequests(db: Db) {
     await db.transaction(async (tx) => {
       const escrowStatus = await refund(tx as unknown as Db, req, "referral_expired");
       await tx.update(referralRequests).set({ status: "expired", escrowStatus, updatedAt: new Date() }).where(eq(referralRequests.id, req.id));
+      await notify(tx as unknown as Db, {
+        userId: req.candidateId, kind: "refund", dedupeKey: `expired:${req.id}`, link: "/referrals",
+        title: req.paidWithPoints ? `Referral request expired: ${req.paidWithPoints} points refunded` : "Referral request expired and refunded",
+        body: "Nobody acted within 7 days, so you got everything back. Try another referrer or the recruiter route.",
+      });
     });
   }
   return stale.length;
@@ -203,4 +208,43 @@ export async function saveRejection(db: Db, userId: string, applicationId: strin
     await tx.insert(rejectionReasons).values({ applicationId, category, detail: detail.slice(0, 2000), source: "ai_estimate" });
     await tx.update(applications).set({ status: "rejected", updatedAt: new Date() }).where(eq(applications.id, applicationId));
   });
+}
+
+// ---------------- notifications ----------------
+/** Safe to call repeatedly: the same dedupeKey for the same person is only ever stored once. */
+export async function notify(db: Db, n: { userId: string; kind: string; title: string; body?: string; link?: string; dedupeKey: string }) {
+  await db.insert(notifications).values(n).onConflictDoNothing({ target: [notifications.userId, notifications.dedupeKey] });
+}
+
+export async function unreadNotifications(db: Db, userId: string, limit = 10) {
+  return db.select().from(notifications).where(and(eq(notifications.userId, userId), isNull(notifications.readAt)))
+    .orderBy(desc(notifications.createdAt)).limit(limit);
+}
+
+export async function markNotificationsRead(db: Db, userId: string) {
+  await db.update(notifications).set({ readAt: new Date() }).where(and(eq(notifications.userId, userId), isNull(notifications.readAt)));
+}
+
+// ---------------- outreach follow-ups ----------------
+export const FOLLOW_UP_AFTER_DAYS = 5;
+export const MAX_FOLLOW_UPS = 2;
+
+/** The user tells us they sent a message (we don't send on their behalf yet). */
+export async function markMessageSent(db: Db, input: { userId: string; personId: string; jobId: string | null; channel: string; body: string }) {
+  const [m] = await db.insert(outreachMessages).values({
+    userId: input.userId, personId: input.personId, jobId: input.jobId, channel: input.channel,
+    body: input.body.slice(0, 4000), status: "sent", approvedAt: new Date(), sentAt: new Date(),
+  }).returning();
+  return m;
+}
+
+export async function updateMessage(db: Db, userId: string, messageId: string, action: "replied" | "followed_up" | "stop") {
+  const [m] = await db.select().from(outreachMessages).where(and(eq(outreachMessages.id, messageId), eq(outreachMessages.userId, userId))).limit(1);
+  if (!m) throw new RuleError("Message not found.");
+  if (action === "replied") await db.update(outreachMessages).set({ status: "replied" }).where(eq(outreachMessages.id, m.id));
+  else if (action === "stop") await db.update(outreachMessages).set({ status: "cancelled" }).where(eq(outreachMessages.id, m.id));
+  else {
+    if (m.followUpCount >= MAX_FOLLOW_UPS) throw new RuleError("You've already followed up twice. Time to try another person.");
+    await db.update(outreachMessages).set({ followUpCount: m.followUpCount + 1, sentAt: new Date() }).where(eq(outreachMessages.id, m.id));
+  }
 }

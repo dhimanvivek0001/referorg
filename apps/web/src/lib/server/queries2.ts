@@ -84,3 +84,14 @@ export async function getRejectionPattern(userId: string) {
     .innerJoin(applications, eq(applications.id, rejectionReasons.applicationId))
     .where(eq(applications.userId, userId)).groupBy(rejectionReasons.category).orderBy(desc(count()));
 }
+
+export async function getSentMessages(userId: string) {
+  const { outreachMessages } = await import("@referorg/db");
+  const db = getDb();
+  const rows = await db.select({ id: outreachMessages.id, sentAt: outreachMessages.sentAt, count: outreachMessages.followUpCount,
+    name: people.fullName, title: jobs.title })
+    .from(outreachMessages).innerJoin(people, eq(people.id, outreachMessages.personId)).leftJoin(jobs, eq(jobs.id, outreachMessages.jobId))
+    .where(and(eq(outreachMessages.userId, userId), eq(outreachMessages.status, "sent"))).orderBy(desc(outreachMessages.sentAt)).limit(20);
+  const due = Date.now() - 5 * 864e5;
+  return rows.map((r) => ({ ...r, sentAt: r.sentAt?.toISOString() ?? null, overdue: !!r.sentAt && r.sentAt.getTime() < due && r.count < 2 }));
+}

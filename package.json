@@ -14,7 +14,9 @@
     "db:migrate": "npm run migrate -w @referorg/db",
     "db:seed": "npm run seed -w @referorg/db",
     "db:studio": "npm run studio -w @referorg/db",
-    "db:sample-descriptions": "npm run sample-descriptions -w @referorg/db"
+    "db:sample-descriptions": "npm run sample-descriptions -w @referorg/db",
+    "worker": "npm run dev -w @referorg/worker",
+    "worker:once": "npm run once -w @referorg/worker"
   },
   "devDependencies": {
     "drizzle-orm": "^0.45.4",

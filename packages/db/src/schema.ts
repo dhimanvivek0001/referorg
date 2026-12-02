@@ -205,6 +205,7 @@ export const agents = pgTable("agents", {
   mode: agentMode("mode").notNull().default("ask_first"),
   status: agentStatus("status").notNull().default("paused"),
   stoppedAt: timestamp("stopped_at", { withTimezone: true }),  // worker checks this before every action
+  lastRunAt: timestamp("last_run_at", { withTimezone: true }),  // when the worker last searched for this agent
   createdAt: created(),
   updatedAt: updated(),
 }, (t) => [index("agents_user_idx").on(t.userId), index("agents_status_idx").on(t.status)]);
@@ -219,6 +220,7 @@ export const applications = pgTable("applications", {
   status: applicationStatus("status").notNull().default("queued"),
   statusSource: statusSource("status_source").notNull().default("self_reported"),
   appliedAt: timestamp("applied_at", { withTimezone: true }),
+  createdAt: created(),
   updatedAt: updated(),
 }, (t) => [
   uniqueIndex("applications_user_job_uq").on(t.userId, t.jobId), // never apply twice
@@ -274,3 +276,29 @@ export const aiUsage = pgTable("ai_usage", {
   outputTokens: integer("output_tokens").notNull().default(0),
   createdAt: created(),
 }, (t) => [index("ai_usage_user_day_idx").on(t.userId, t.createdAt)]);
+
+/** In-app messages: new jobs found, refunds, follow-up reminders. dedupeKey stops duplicates when the worker re-runs. */
+export const notifications = pgTable("notifications", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  kind: text("kind").notNull(),                // agent_found | refund | follow_up | needs_cv
+  title: text("title").notNull(),
+  body: text("body"),
+  link: text("link"),
+  dedupeKey: text("dedupe_key").notNull(),
+  readAt: timestamp("read_at", { withTimezone: true }),
+  createdAt: created(),
+}, (t) => [
+  uniqueIndex("notifications_dedupe_uq").on(t.userId, t.dedupeKey),
+  index("notifications_user_unread_idx").on(t.userId, t.readAt),
+]);
+
+/**
+ * Lease locks for background jobs. A worker "leases" a job for a few minutes; if it crashes, the lease
+ * simply expires. Works safely with connection poolers (Supabase/PgBouncer) and many worker copies.
+ */
+export const jobLocks = pgTable("job_locks", {
+  name: text("name").primaryKey(),
+  holder: text("holder").notNull(),
+  lockedUntil: timestamp("locked_until", { withTimezone: true }).notNull(),
+});
