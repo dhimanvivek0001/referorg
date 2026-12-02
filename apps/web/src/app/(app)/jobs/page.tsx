@@ -3,7 +3,7 @@ import { getOpenJobs } from "@/lib/server/queries2";
 import { PageHeader } from "@/components/PageHeader";
 
 export const metadata = { title: "Find jobs — open roles with referral routes | ReferOrg" };
-export const revalidate = 300;
+export const dynamic = "force-dynamic"; // always fresh; never needs the database while building
 
 const CITIES = ["Pune", "Mumbai", "Bengaluru", "Hyderabad", "Remote"];
 
