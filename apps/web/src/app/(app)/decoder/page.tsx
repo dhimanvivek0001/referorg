@@ -1,5 +1,6 @@
 import { requireUser } from "@/lib/server/auth";
 import { REJECTION_TIPS } from "@referorg/db";
+import { REJECTION_LABELS, tagsFor } from "@referorg/db/statuses";
 import { getEmployerReasons, getMyApplications, getRejectionPattern } from "@/lib/server/queries2";
 import Link from "next/link";
 import { Card, PageHeader } from "@/components/PageHeader";
@@ -30,13 +31,24 @@ export default async function DecoderPage({ searchParams }: { searchParams: Prom
                     <span className="font-bold">{r.company} · {r.title}</span>
                     <span className="rounded-full bg-lime px-2.5 py-0.5 text-[13px] font-bold text-ground">From the employer</span>
                   </div>
-                  <div className="text-lg"><b>{REJECTION_TIPS[r.category].title}</b>{r.detail ? <span className="text-muted"> · “{r.detail}”</span> : null}</div>
+                  <div className="text-lg"><b>{REJECTION_LABELS[r.category]}</b>{r.detail ? <span className="text-muted"> · “{r.detail}”</span> : null}</div>
                   {r.nearMiss && (
                     <p className="text-base text-gold">
                       They said you were a strong candidate who just missed. <Link href="/profile#intros" className="underline">Join the near-miss pool</Link> so similar companies can find you.
                     </p>
                   )}
-                  <ul className="list-disc pl-5 text-base text-muted">{REJECTION_TIPS[r.category].tips.map((t) => <li key={t}>{t}</li>)}</ul>
+                  {tagsFor(r.category, r.tags).length > 0 ? (
+                    <ul className="flex flex-col gap-2">
+                      {tagsFor(r.category, r.tags).map((t) => (
+                        <li key={t.id} className="text-base">
+                          <span className="mr-2 rounded-full bg-sky px-2.5 py-0.5 text-[14px] font-bold text-ground">{t.label}</span>
+                          <span className="text-muted">{t.tip}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <ul className="list-disc pl-5 text-base text-muted">{REJECTION_TIPS[r.category].tips.map((t) => <li key={t}>{t}</li>)}</ul>
+                  )}
                 </Card>
               ))}
             </section>

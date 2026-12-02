@@ -106,7 +106,7 @@ export async function getSentMessages(userId: string) {
 export async function getEmployerReasons(userId: string) {
   const db = getDb();
   return db.select({ id: rejectionReasons.id, category: rejectionReasons.category, detail: rejectionReasons.detail,
-    nearMiss: rejectionReasons.nearMiss, createdAt: rejectionReasons.createdAt, title: jobs.title, company: companies.name })
+    nearMiss: rejectionReasons.nearMiss, tags: rejectionReasons.tags, createdAt: rejectionReasons.createdAt, title: jobs.title, company: companies.name })
     .from(rejectionReasons)
     .innerJoin(applications, eq(applications.id, rejectionReasons.applicationId))
     .innerJoin(jobs, eq(jobs.id, applications.jobId)).innerJoin(companies, eq(companies.id, jobs.companyId))

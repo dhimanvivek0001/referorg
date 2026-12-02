@@ -13,7 +13,7 @@ import {
   applications, candidateProfiles, companies, employerMembers, introRequests, jobFits, jobs, rejectionReasons, users,
 } from "./schema";
 import { notify, REJECTION_TIPS, RuleError, type RejectionCategory } from "./services";
-import { REJECTION_LABELS } from "./statuses";
+import { MAX_REJECTION_TAGS, REJECTION_LABELS, REJECTION_TAGS, tagsFor } from "./statuses";
 import { verifiedSince } from "./verify";
 
 export const VISIBLE_TO_EMPLOYER = ["applied", "acknowledged", "interview", "offer", "hired", "rejected"] as const;
@@ -60,7 +60,7 @@ export async function employerPipeline(db: Db, employerUserId: string, companyId
     .where(and(eq(jobs.companyId, companyId), inArray(applications.status, [...VISIBLE_TO_EMPLOYER])))
     .orderBy(sql`case when ${applications.route} = 'referral' then 0 else 1 end`, desc(applications.appliedAt))
     .limit(200);
-  const reasons = rows.length ? await db.select({ applicationId: rejectionReasons.applicationId, category: rejectionReasons.category, nearMiss: rejectionReasons.nearMiss })
+  const reasons = rows.length ? await db.select({ applicationId: rejectionReasons.applicationId, category: rejectionReasons.category, nearMiss: rejectionReasons.nearMiss, tags: rejectionReasons.tags })
     .from(rejectionReasons)
     .where(and(inArray(rejectionReasons.applicationId, rows.map((r) => r.id)), eq(rejectionReasons.source, "employer"))) : [];
   const byApp = new Map(reasons.map((r) => [r.applicationId, r]));
@@ -69,9 +69,15 @@ export async function employerPipeline(db: Db, employerUserId: string, companyId
 
 /** One click: reject with a reason. The candidate is told the reason and what to do next. */
 export async function employerReject(db: Db, input: {
-  employerUserId: string; applicationId: string; category: RejectionCategory; detail?: string; nearMiss?: boolean;
+  employerUserId: string; applicationId: string; category: RejectionCategory; tags: string[]; detail?: string; nearMiss?: boolean;
 }) {
-  if (!(input.category in REJECTION_TIPS)) throw new RuleError("Pick a reason.");
+  if (!(input.category in REJECTION_TIPS)) throw new RuleError("Pick a broad reason.");
+  const tagIds = [...new Set(input.tags ?? [])];
+  if (tagIds.length === 0) throw new RuleError("Pick at least one specific tag.");
+  if (tagIds.length > MAX_REJECTION_TAGS) throw new RuleError(`Pick up to ${MAX_REJECTION_TAGS} tags.`);
+  const allowed = new Set(REJECTION_TAGS[input.category].map((t) => t.id));
+  if (tagIds.some((t) => !allowed.has(t))) throw new RuleError("Those tags don't belong to that reason.");
+  const tagLabels = tagsFor(input.category, tagIds);
   const { app, job } = await employerApplication(db, input.employerUserId, input.applicationId);
   const [given] = await db.select({ id: rejectionReasons.id }).from(rejectionReasons)
     .where(and(eq(rejectionReasons.applicationId, app.id), eq(rejectionReasons.source, "employer"))).limit(1);
@@ -82,13 +88,13 @@ export async function employerReject(db: Db, input: {
   await db.transaction(async (tx) => {
     await tx.insert(rejectionReasons).values({
       applicationId: app.id, category: input.category, detail: input.detail?.trim().slice(0, 500) || null,
-      source: "employer", givenByUserId: input.employerUserId, nearMiss: Boolean(input.nearMiss),
+      source: "employer", givenByUserId: input.employerUserId, nearMiss: Boolean(input.nearMiss), tags: tagIds,
     });
     await tx.update(applications).set({ status: "rejected", statusSource: "confirmed", updatedAt: new Date() }).where(eq(applications.id, app.id));
     await notify(tx as unknown as Db, {
       userId: app.userId, kind: "rejection_reason", dedupeKey: `reject:${app.id}`, link: "/decoder",
-      title: `${company.name} shared why: ${REJECTION_LABELS[input.category]}`,
-      body: (input.nearMiss ? "They marked you as a strong candidate who just missed. " : "") + REJECTION_TIPS[input.category].tips[0],
+      title: `${company.name} shared why: ${REJECTION_LABELS[input.category]} (${tagLabels.map((t) => t.label).join(", ")})`.slice(0, 200),
+      body: (input.nearMiss ? "They marked you as a strong candidate who just missed. " : "") + tagLabels[0].tip,
     });
   });
 }

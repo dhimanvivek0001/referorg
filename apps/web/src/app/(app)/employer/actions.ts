@@ -5,7 +5,7 @@ import { getDb } from "@/lib/server/db";
 import { requireUser } from "@/lib/server/auth";
 import { safely, type ActionResult } from "@/lib/server/action";
 
-export async function rejectWithReason(input: { applicationId: string; category: RejectionCategory; detail: string; nearMiss: boolean }): Promise<ActionResult> {
+export async function rejectWithReason(input: { applicationId: string; category: RejectionCategory; tags: string[]; detail: string; nearMiss: boolean }): Promise<ActionResult> {
   const user = await requireUser("/employer");
   const res = await safely(() => employerReject(getDb(), { employerUserId: user.id, ...input }), "Reason sent. The candidate gets it with tips on what to improve.");
   revalidatePath("/employer");

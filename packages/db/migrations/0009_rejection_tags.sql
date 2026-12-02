@@ -1,0 +1,1 @@
+ALTER TABLE "rejection_reasons" ADD COLUMN "tags" text[] DEFAULT '{}' NOT NULL;

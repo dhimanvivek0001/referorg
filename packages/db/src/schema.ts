@@ -301,6 +301,7 @@ export const rejectionReasons = pgTable("rejection_reasons", {
   source: rejectionSource("source").notNull(), // employer-given or AI estimate (labelled in UI)
   givenByUserId: uuid("given_by_user_id").references(() => users.id, { onDelete: "set null" }), // employer who gave it
   nearMiss: boolean("near_miss").notNull().default(false), // "strong candidate, just missed": feeds the near-miss pool
+  tags: text("tags").array().notNull().default([]), // specific tags inside the broad category (see REJECTION_TAGS)
   createdAt: created(),
 }, (t) => [index("rejections_application_idx").on(t.applicationId)]);
 

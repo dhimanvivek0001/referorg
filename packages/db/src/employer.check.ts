@@ -4,7 +4,7 @@ config({ path: "../../.env" });
 import assert from "node:assert/strict";
 import { and, eq } from "drizzle-orm";
 import {
-  createDb, users, companies, jobs, applications, candidateProfiles, notifications,
+  createDb, users, companies, jobs, applications, candidateProfiles, notifications, rejectionReasons,
   startWorkEmailVerification, confirmWorkEmail, employerCompanies, employerPipeline, employerReject, employerSetStatus,
   nearMissPool, requestIntro, respondIntro, companyIntros, myIntroRequests,
 } from "./index";
@@ -35,14 +35,20 @@ async function main() {
 
   // Move forward, then reject with a reason + near miss
   await employerSetStatus(db, { employerUserId: hr.id, applicationId: app.id, status: "interview" });
-  await assert.rejects(employerReject(db, { employerUserId: outsider.id, applicationId: app.id, category: "skills_gap" }), /not verified/);
-  await employerReject(db, { employerUserId: hr.id, applicationId: app.id, category: "stronger_shortlist", detail: "Close call", nearMiss: true });
-  await assert.rejects(employerReject(db, { employerUserId: hr.id, applicationId: app.id, category: "salary" }), /already sent/);
+  await assert.rejects(employerReject(db, { employerUserId: outsider.id, applicationId: app.id, category: "skills_gap", tags: ["tools"] }), /not verified/);
+  // Tags: at least 1, at most 3, and only from inside the chosen broad reason
+  await assert.rejects(employerReject(db, { employerUserId: hr.id, applicationId: app.id, category: "skills_gap", tags: [] }), /at least one/);
+  await assert.rejects(employerReject(db, { employerUserId: hr.id, applicationId: app.id, category: "skills_gap", tags: ["tools", "notice_period"] }), /don't belong/);
+  await assert.rejects(employerReject(db, { employerUserId: hr.id, applicationId: app.id, category: "skills_gap", tags: ["tools", "technical_depth", "qualification", "communication"] }), /up to 3/);
+  await employerReject(db, { employerUserId: hr.id, applicationId: app.id, category: "stronger_shortlist", tags: ["close_call", "more_relevant", "close_call"], detail: "Close call", nearMiss: true });
+  await assert.rejects(employerReject(db, { employerUserId: hr.id, applicationId: app.id, category: "salary", tags: ["above_budget"] }), /already sent/);
+  const [saved] = await db.select().from(rejectionReasons).where(eq(rejectionReasons.applicationId, app.id));
+  assert.deepEqual(saved.tags, ["close_call", "more_relevant"], "tags saved once each, in order");
   await assert.rejects(employerSetStatus(db, { employerUserId: hr.id, applicationId: app.id, status: "offer" }), /already closed/);
   const [a] = await db.select().from(applications).where(eq(applications.id, app.id));
   assert.deepEqual([a.status, a.statusSource], ["rejected", "confirmed"]);
   const [n] = await db.select().from(notifications).where(and(eq(notifications.userId, cand.id), eq(notifications.kind, "rejection_reason")));
-  assert.match(n.title, /Others matched more closely/);
+  assert.match(n.title, /Competition \(Very close call, Another candidate was more relevant\)/);
 
   // Pool: only opted-in people, and no names
   await db.insert(candidateProfiles).values({ userId: cand.id }).onConflictDoNothing();
@@ -52,7 +58,7 @@ async function main() {
   const pool = await nearMissPool(db, hr.id, acme.id);
   assert.equal(pool.length, 1);
   assert.ok(!JSON.stringify(pool).includes(cand.fullName) && !JSON.stringify(pool).includes(cand.email), "no name or email in the pool");
-  assert.deepEqual(pool[0].categories, ["Others matched more closely"]);
+  assert.deepEqual(pool[0].categories, ["Competition"]);
 
   // Intros: short message refused, one per company, name revealed only after accepting
   await assert.rejects(requestIntro(db, { employerUserId: hr.id, companyId: acme.id, candidateId: cand.id, message: "hi" }), /short message/);
