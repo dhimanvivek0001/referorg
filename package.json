@@ -1,0 +1,25 @@
+{
+  "name": "referorg",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w @referorg/web",
+    "build": "npm run build -w @referorg/web",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "db:up": "docker compose up -d db",
+    "db:generate": "npm run generate -w @referorg/db",
+    "db:migrate": "npm run migrate -w @referorg/db",
+    "db:seed": "npm run seed -w @referorg/db",
+    "db:studio": "npm run studio -w @referorg/db",
+    "db:sample-descriptions": "npm run sample-descriptions -w @referorg/db"
+  },
+  "devDependencies": {
+    "drizzle-orm": "^0.45.4",
+    "turbo": "^2.5.0",
+    "typescript": "^5"
+  },
+  "packageManager": "npm@10.9.0"
+}

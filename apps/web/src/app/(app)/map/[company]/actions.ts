@@ -1,0 +1,68 @@
+"use server";
+import { and, eq } from "drizzle-orm";
+import { jobContacts, outreachMessages, people, RuleError } from "@referorg/db";
+import { tailorCv, writeDraft, type ContactKind } from "@referorg/ai";
+import { getDb } from "@/lib/server/db";
+import { getCurrentUser } from "@/lib/server/auth";
+import { assertUnderLimit, getJobForAi, getOrComputeFit, getProfile, recordUsage } from "@/lib/server/ai";
+
+type Gate = { needsLogin: true } | { needsCv: true };
+
+async function gate(): Promise<{ user: { id: string; fullName: string }; cv: string } | Gate> {
+  const user = await getCurrentUser();
+  if (!user) return { needsLogin: true };
+  const p = await getProfile(user.id);
+  if (!p?.cvText || p.cvText.length < 200) return { needsCv: true };
+  return { user, cv: p.cvText };
+}
+
+function fail(e: unknown) {
+  if (e instanceof RuleError) return { error: e.message } as const;
+  console.error(e);
+  return { error: "The AI couldn't answer right now. Please try again in a minute." } as const;
+}
+
+export async function fitForJob(jobId: string) {
+  const g = await gate();
+  if (!("user" in g)) return g;
+  try {
+    const f = await getOrComputeFit(g.user.id, jobId, g.cv);
+    return { score: f.score, summary: f.summary, strengths: f.strengths, gaps: f.gaps, missing: f.missingKeywords, ai: f.engine !== "rules" };
+  } catch (e) { return fail(e); }
+}
+
+export async function tailorForJob(jobId: string) {
+  const g = await gate();
+  if (!("user" in g)) return g;
+  try {
+    const job = await getJobForAi(jobId);
+    if (!job) throw new RuleError("Job not found.");
+    await assertUnderLimit(g.user.id, "tailor");
+    const t = await tailorCv({ cv: g.cv, jobTitle: job.title, jobText: job.description ?? "" });
+    await recordUsage(g.user.id, "tailor", t);
+    return { summary: t.summary_rewrite, lead: t.bullets_to_lead_with, add: t.keywords_to_add, avoid: t.do_not_claim, ai: t.engine !== "rules" };
+  } catch (e) { return fail(e); }
+}
+
+export async function draftForContact(jobContactId: string) {
+  const g = await gate();
+  if (!("user" in g)) return g;
+  try {
+    const db = getDb();
+    const [row] = await db.select({ jc: jobContacts, p: people }).from(jobContacts)
+      .innerJoin(people, eq(people.id, jobContacts.personId))
+      .where(and(eq(jobContacts.id, jobContactId), eq(people.hiddenFromMap, false))).limit(1);
+    if (!row) throw new RuleError("Contact not found.");
+    const job = await getJobForAi(row.jc.jobId);
+    if (!job) throw new RuleError("Job not found.");
+    await assertUnderLimit(g.user.id, "draft");
+    const d = await writeDraft({
+      candidateName: g.user.fullName, cv: g.cv, contactName: row.p.fullName, contactTitle: row.p.title,
+      kind: row.jc.kind as ContactKind, jobTitle: job.title, jobText: job.description ?? "", company: job.company,
+    });
+    await recordUsage(g.user.id, "draft", d);
+    // Saved as a draft. Nothing is ever sent without the user's approval.
+    await db.insert(outreachMessages).values({ userId: g.user.id, personId: row.p.id, jobId: job.id, channel: "draft", body: `${d.subject}\n\n${d.body}` });
+    return { subject: d.subject, body: d.body, ai: d.engine !== "rules" };
+  } catch (e) { return fail(e); }
+}

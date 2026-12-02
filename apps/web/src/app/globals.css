@@ -1,0 +1,28 @@
+@import "tailwindcss";
+
+/* ReferOrg brand tokens — one place to change the whole look */
+@theme {
+  --color-ground: #17171b;   /* page background */
+  --color-sidebar: #0f0f12;
+  --color-card: #202026;
+  --color-card-2: #26262d;
+  --color-line: #33333b;
+  --color-ink: #f4f1ea;      /* warm white text */
+  --color-muted: #c9c6bf;    /* secondary text */
+  --color-lime: #c8f04b;     /* "go" actions */
+  --color-gold: #f2c14e;     /* wins */
+  --color-sky: #9cc9ff;      /* likely / info */
+  --color-emerald: #1f6b4f;
+  --font-sans: "Figtree", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Archivo", ui-sans-serif, system-ui, sans-serif;
+}
+
+html, body { background: var(--color-ground); color: var(--color-ink); }
+body { font-family: var(--font-sans); font-size: 18px; line-height: 1.6; }
+
+/* Sunrise header: gold glow fading through emerald into charcoal */
+.dawn {
+  background:
+    radial-gradient(90% 80% at 10% 0%, rgba(242,193,78,.42) 0%, rgba(242,193,78,0) 60%),
+    linear-gradient(180deg, #1f6b4f 0%, #15503c 38%, #1b2e26 72%, #17171b 100%);
+}
