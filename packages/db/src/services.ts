@@ -190,6 +190,26 @@ export async function createAgent(db: Db, userId: string, input: {
 import { TRACKED_STATUSES, type TrackedStatus } from "./statuses";
 export { TRACKED_STATUSES, type TrackedStatus };
 
+/**
+ * The candidate applied on the company's own site: add it to their tracker.
+ * Also turns an agent's waiting/skipped suggestion for the same job into "applied".
+ */
+export async function markApplied(db: Db, userId: string, jobId: string) {
+  const [job] = await db.select({ id: jobs.id }).from(jobs).where(eq(jobs.id, jobId)).limit(1);
+  if (!job) throw new RuleError("That job no longer exists.");
+  const now = new Date();
+  const [existing] = await db.select().from(applications).where(and(eq(applications.userId, userId), eq(applications.jobId, jobId))).limit(1);
+  if (existing && !["queued", "awaiting_approval", "skipped"].includes(existing.status)) {
+    throw new RuleError("This job is already in your tracker.");
+  }
+  if (existing) {
+    await db.update(applications).set({ status: "applied", appliedAt: now, statusSource: "self_reported", updatedAt: now })
+      .where(eq(applications.id, existing.id));
+  } else {
+    await db.insert(applications).values({ userId, jobId, route: "direct", status: "applied", appliedAt: now, statusSource: "self_reported" });
+  }
+}
+
 export async function updateApplicationStatus(db: Db, userId: string, applicationId: string, status: TrackedStatus) {
   if (!TRACKED_STATUSES.includes(status)) throw new RuleError("Unknown status.");
   await db.update(applications).set({ status, statusSource: "self_reported", updatedAt: new Date() })

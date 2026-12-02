@@ -1,6 +1,7 @@
 "use server";
 import { and, eq } from "drizzle-orm";
-import { jobContacts, markMessageSent, outreachMessages, people, RuleError } from "@referorg/db";
+import { jobContacts, markApplied, markMessageSent, outreachMessages, people, RuleError } from "@referorg/db";
+import { revalidatePath } from "next/cache";
 import { tailorCv, writeDraft, type ContactKind } from "@referorg/ai";
 import { getDb } from "@/lib/server/db";
 import { getCurrentUser } from "@/lib/server/auth";
@@ -79,4 +80,20 @@ export async function markSent(jobContactId: string, body: string) {
     await markMessageSent(db, { userId: user.id, personId: row.p.id, jobId: row.jc.jobId, channel: "manual", body });
     return { ok: true, message: `Tracked. We'll remind you to follow up with ${row.p.fullName.split(" ")[0]} in 5 days if there's no reply.` } as const;
   } catch (e) { return fail(e); }
+}
+
+/** "I applied" on the company's site → goes into the tracker (and the employer's pipeline). */
+export async function markJobApplied(jobId: string): Promise<{ ok: true } | { ok: false; error: string; needsLogin?: boolean }> {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, error: "Log in to track your applications.", needsLogin: true };
+  try {
+    await markApplied(getDb(), user.id, jobId);
+    revalidatePath("/tracker");
+    revalidatePath("/agents");
+    return { ok: true };
+  } catch (e) {
+    if (e instanceof RuleError) return { ok: false, error: e.message };
+    console.error(e);
+    return { ok: false, error: "Couldn't save that. Please try again." };
+  }
 }

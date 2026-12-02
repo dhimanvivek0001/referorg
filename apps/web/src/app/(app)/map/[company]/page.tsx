@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { MarkAppliedButton } from "./MarkAppliedButton";
 import { notFound } from "next/navigation";
 import { getCompanyMap } from "@/lib/server/queries";
 import { ContactsPanel } from "@/components/ContactsPanel";
@@ -66,7 +67,7 @@ export default async function CompanyMapPage({ params, searchParams }: Props) {
             Apply on company site ↗
           </a>
         )}
-        <button className="rounded-full border border-[#727272] px-5 py-2.5 text-base font-semibold">Save target</button>
+        {m.jobId && <MarkAppliedButton jobId={m.jobId} />}
         <div className="ml-auto flex flex-wrap gap-2">
           <span className="rounded-md bg-card-2 px-3 py-2 text-base">Cheapest route <b className="text-lime">₹0</b></span>
         </div>

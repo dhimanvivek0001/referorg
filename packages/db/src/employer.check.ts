@@ -6,7 +6,7 @@ import { and, eq } from "drizzle-orm";
 import {
   createDb, users, companies, jobs, applications, candidateProfiles, notifications, rejectionReasons,
   startWorkEmailVerification, confirmWorkEmail, employerCompanies, employerPipeline, employerReject, employerSetStatus,
-  nearMissPool, requestIntro, respondIntro, companyIntros, myIntroRequests,
+  nearMissPool, requestIntro, respondIntro, companyIntros, myIntroRequests, markApplied,
 } from "./index";
 
 async function main() {
@@ -25,8 +25,9 @@ async function main() {
   assert.deepEqual((await employerCompanies(db, hr.id)).map((c) => c.slug), ["acme-fintech"]);
 
   // Pipeline shows applied candidates only (never the private agent queue)
-  await db.insert(applications).values({ userId: cand.id, jobId: job.id, route: "referral", status: "applied", appliedAt: new Date() })
-    .onConflictDoUpdate({ target: [applications.userId, applications.jobId], set: { status: "applied", route: "referral", appliedAt: new Date() } });
+  // "I applied" on the company map (turns an agent's waiting suggestion into applied, or adds a new one)
+  await markApplied(db, cand.id, job.id);
+  await assert.rejects(markApplied(db, cand.id, job.id), /already in your tracker/);
   const pipe = await employerPipeline(db, hr.id, acme.id);
   assert.ok(pipe.every((p) => p.status !== "awaiting_approval" && p.status !== "queued"), "private queue never shown");
   const app = pipe.find((p) => p.candidate === cand.fullName && p.jobTitle === job.title)!;
