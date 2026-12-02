@@ -231,8 +231,17 @@ export async function syncDueSources(db: Db, opts: { hours?: number; fetcher?: F
   return results;
 }
 
+/** Set the work-email domain for a company (e.g. groww → groww.in), used to verify referrers. */
+export async function setCompanyDomain(db: Db, companySlug: string, domain: string) {
+  const d = domain.trim().toLowerCase().replace(/^@/, "");
+  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d)) throw new Error("That doesn't look like a domain, e.g. groww.in");
+  const rows = await db.update(companies).set({ domain: d }).where(eq(companies.slug, companySlug)).returning({ name: companies.name });
+  if (!rows.length) throw new Error(`No company with slug "${companySlug}". Run: npm run feeds -- list`);
+  return rows[0].name;
+}
+
 /** Add a company's public board (creates the company if we don't have it yet). */
-export async function addSource(db: Db, input: { provider: Provider; boardToken: string; companyName: string; hqCity?: string }) {
+export async function addSource(db: Db, input: { provider: Provider; boardToken: string; companyName: string; hqCity?: string; domain?: string }) {
   if (!PROVIDERS.includes(input.provider)) throw new Error(`Provider must be one of: ${PROVIDERS.join(", ")}`);
   const token = input.boardToken.trim();
   if (!/^[A-Za-z0-9._-]{1,100}$/.test(token)) throw new Error("Board name can only have letters, numbers, dots, dashes and underscores");
@@ -240,7 +249,8 @@ export async function addSource(db: Db, input: { provider: Provider; boardToken:
   if (!name) throw new Error("Company name is required");
 
   const slug = slugify(name);
-  await db.insert(companies).values({ slug, name, hqCity: input.hqCity ?? null }).onConflictDoNothing();
+  await db.insert(companies).values({ slug, name, hqCity: input.hqCity ?? null, domain: input.domain ?? null }).onConflictDoNothing();
+  if (input.domain) await db.update(companies).set({ domain: input.domain }).where(and(eq(companies.slug, slug), isNull(companies.domain)));
   const [company] = await db.select().from(companies).where(eq(companies.slug, slug));
   const [src] = await db.insert(jobSources).values({ companyId: company.id, provider: input.provider, boardToken: token })
     .onConflictDoUpdate({ target: [jobSources.provider, jobSources.boardToken], set: { enabled: true, companyId: company.id } })
@@ -250,7 +260,7 @@ export async function addSource(db: Db, input: { provider: Provider; boardToken:
 
 export async function listSources(db: Db) {
   return db.select({
-    id: jobSources.id, provider: jobSources.provider, board: jobSources.boardToken, company: companies.name,
+    id: jobSources.id, slug: companies.slug, domain: companies.domain, provider: jobSources.provider, board: jobSources.boardToken, company: companies.name,
     enabled: jobSources.enabled, lastFetchedAt: jobSources.lastFetchedAt, jobs: jobSources.lastJobCount, error: jobSources.lastError,
   }).from(jobSources).innerJoin(companies, eq(companies.id, jobSources.companyId)).orderBy(companies.name);
 }
@@ -261,8 +271,8 @@ export async function setSourceEnabled(db: Db, ids: string[], enabled: boolean) 
 }
 
 /** Boards we checked are live and public. Add your own with: npm run feeds -- add <provider> <board> "<Company>" */
-export const STARTER_SOURCES: { provider: Provider; boardToken: string; companyName: string; hqCity: string }[] = [
-  { provider: "lever", boardToken: "cred", companyName: "CRED", hqCity: "Bengaluru" },
-  { provider: "lever", boardToken: "meesho", companyName: "Meesho", hqCity: "Bengaluru" },
-  { provider: "greenhouse", boardToken: "groww", companyName: "Groww", hqCity: "Bengaluru" },
+export const STARTER_SOURCES: { provider: Provider; boardToken: string; companyName: string; hqCity: string; domain: string }[] = [
+  { provider: "lever", boardToken: "cred", companyName: "CRED", hqCity: "Bengaluru", domain: "cred.club" },
+  { provider: "lever", boardToken: "meesho", companyName: "Meesho", hqCity: "Bengaluru", domain: "meesho.com" },
+  { provider: "greenhouse", boardToken: "groww", companyName: "Groww", hqCity: "Bengaluru", domain: "groww.in" },
 ];

@@ -4,6 +4,7 @@
  */
 import { and, count, desc, eq, inArray, isNull, lt, sum } from "drizzle-orm";
 import type { Db } from "./index";
+import { verifiedSince } from "./verify";
 import {
   agents, applications, companies, jobs, notifications, outreachMessages, pointsLedger, referralRequests, referrers, rejectionReasons,
 } from "./schema";
@@ -41,6 +42,9 @@ export async function createReferralRequest(db: Db, input: {
     if (!job.job.isOpen) throw new RuleError("This job is closed.");
     if (ref.companyId !== job.job.companyId) throw new RuleError("This referrer works at a different company.");
     if (ref.userId === input.candidateId) throw new RuleError("You can't request a referral from yourself.");
+    if (!ref.workEmailVerifiedAt || ref.workEmailVerifiedAt < verifiedSince()) {
+      throw new RuleError("This referrer hasn't verified their work email recently. Pick another one.");
+    }
 
     const [{ n: active }] = await tx.select({ n: count() }).from(referralRequests)
       .where(and(eq(referralRequests.referrerId, ref.id), inArray(referralRequests.status, [...ACTIVE_REQUEST])));

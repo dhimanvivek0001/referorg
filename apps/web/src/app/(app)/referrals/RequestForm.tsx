@@ -30,7 +30,7 @@ export function RequestForm({ companyName, feeLabel, points, pointsCost, jobs, r
   };
 
   if (!jobs.length) return <p className="rounded-xl bg-card p-5 text-muted">No open jobs at {companyName} right now.</p>;
-  if (!referrers.length) return <p className="rounded-xl bg-card p-5 text-muted">No verified referrers at {companyName} yet. Try the free recruiter route on the company map.</p>;
+  if (!referrers.length) return <p className="rounded-xl bg-card p-5 text-muted">No verified referrers at {companyName} yet. Try the free recruiter route on the company map, or if you work here, verify on the Referrer page.</p>;
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-5 rounded-2xl bg-card p-6">

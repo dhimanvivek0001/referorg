@@ -76,7 +76,7 @@ export const companies = pgTable("companies", {
   tier: companyTier("tier").notNull().default("standard"),
   hqCity: text("hq_city"),
   createdAt: created(),
-}, (t) => [uniqueIndex("companies_slug_uq").on(t.slug)]);
+}, (t) => [uniqueIndex("companies_slug_uq").on(t.slug), index("companies_domain_idx").on(t.domain)]);
 
 /** People who work at a company (from licensed data, public sources, or self-claimed profiles). */
 export const people = pgTable("people", {
@@ -171,6 +171,23 @@ export const referrers = pgTable("referrers", {
   completedCount: integer("completed_count").notNull().default(0),
   createdAt: created(),
 }, (t) => [uniqueIndex("referrers_user_company_uq").on(t.userId, t.companyId)]);
+
+/**
+ * One-time codes we email to prove someone works at a company. We store only a hash of the code,
+ * it expires in 15 minutes, and allows 5 tries.
+ */
+export const emailVerifications = pgTable("email_verifications", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  companyId: uuid("company_id").notNull().references(() => companies.id, { onDelete: "cascade" }),
+  email: text("email").notNull(),
+  jobTitle: text("job_title").notNull(),
+  codeHash: text("code_hash").notNull(),
+  attempts: integer("attempts").notNull().default(0),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true }),
+  createdAt: created(),
+}, (t) => [index("email_verifications_user_idx").on(t.userId, t.createdAt), index("email_verifications_email_idx").on(t.email, t.createdAt)]);
 
 export const referralRequests = pgTable("referral_requests", {
   id: uuid("id").primaryKey().defaultRandom(),

@@ -1,7 +1,8 @@
-import { and, asc, count, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, ilike, inArray, or, sql } from "drizzle-orm";
 import {
   applications, companies, jobs, people, referralRequests, referrers, rejectionReasons, users,
 } from "@referorg/db";
+import { verifiedSince } from "@referorg/db";
 import { getDb } from "./db";
 
 export async function getSidebarTargets() {
@@ -61,7 +62,7 @@ export async function getReferralOptions(companySlug: string) {
     reliability: referrers.reliabilityScore, capacity: referrers.capacity, freeOnly: referrers.freeOnly,
     completed: referrers.completedCount, userId: referrers.userId })
     .from(referrers).innerJoin(users, eq(users.id, referrers.userId)).leftJoin(people, eq(people.id, referrers.personId))
-    .where(eq(referrers.companyId, company.id));
+    .where(and(eq(referrers.companyId, company.id), gt(referrers.workEmailVerifiedAt, verifiedSince())));
   const active = refs.length ? await db.select({ id: referralRequests.referrerId, n: count() }).from(referralRequests)
     .where(and(inArray(referralRequests.referrerId, refs.map((r) => r.id)), inArray(referralRequests.status, ["requested", "accepted"])))
     .groupBy(referralRequests.referrerId) : [];
@@ -72,7 +73,7 @@ export async function getReferralOptions(companySlug: string) {
 export async function getReferrerInbox(userId: string) {
   const db = getDb();
   const mine = await db.select({ id: referrers.id, company: companies.name, tier: referrers.tier, capacity: referrers.capacity,
-    accepted: referrers.acceptedCount, completed: referrers.completedCount })
+    accepted: referrers.acceptedCount, completed: referrers.completedCount, verifiedAt: referrers.workEmailVerifiedAt })
     .from(referrers).innerJoin(companies, eq(companies.id, referrers.companyId)).where(eq(referrers.userId, userId));
   if (!mine.length) return null;
   const requests = await db.select({ id: referralRequests.id, status: referralRequests.status, note: referralRequests.note,

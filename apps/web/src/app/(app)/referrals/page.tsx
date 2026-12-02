@@ -44,7 +44,7 @@ export default async function ReferralsPage({ searchParams }: { searchParams: Pr
               points={points}
               pointsCost={REFERRAL_POINTS_COST}
               jobs={options.jobs}
-              referrers={options.referrers.filter((r) => r.userId !== user.id)}
+              referrers={options.referrers.filter((r) => r.userId !== user.id).map(({ userId: _u, ...r }) => r)}
             />
           ) : <Card className="text-muted">Company not found.</Card>}
         </section>

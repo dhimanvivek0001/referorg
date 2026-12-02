@@ -4,6 +4,8 @@ import { expireStaleRequests } from "@referorg/db";
 import { getReferrerInbox } from "@/lib/server/queries2";
 import { Card, PageHeader, rupees, statusLabel, statusTone } from "@/components/PageHeader";
 import { RespondButtons } from "./RespondButtons";
+import { VerifyForm } from "./VerifyForm";
+import { verifiedSince } from "@referorg/db";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Referrer inbox | ReferOrg" };
@@ -20,9 +22,13 @@ export default async function ReferrerPage() {
           Verify your work email to start receiving referral requests from candidates who fit your team.
         </PageHeader>
         <div className="px-8 pb-14 pt-2">
-          <Card className="max-w-2xl text-base">
-            Work-email verification arrives in a later phase. For now, referrer profiles are created by an admin.
-          </Card>
+          <div className="flex flex-col gap-6">
+            <VerifyForm />
+            <Card className="max-w-xl text-base text-muted">
+              <b className="text-ink">How it works:</b> verify once, set how many requests you can take, and earn for every referral you submit.
+              You can decline any request. Verification is renewed every 6 months.
+            </Card>
+          </div>
         </div>
       </>
     );
@@ -31,13 +37,21 @@ export default async function ReferrerPage() {
   const open = inbox.requests.filter((r) => ["requested", "accepted"].includes(r.status));
   const done = inbox.requests.filter((r) => !["requested", "accepted"].includes(r.status));
   const p = inbox.profiles[0];
+  const expired = !p.verifiedAt || p.verifiedAt < verifiedSince();
 
   return (
     <>
       <PageHeader eyebrow="Referrer inbox" title={`Referring at ${p.company}`}>
-        {p.completed} referred · {p.accepted} accepted · tier <b className="capitalize text-gold">{p.tier}</b> · up to {p.capacity} active requests.
+        {expired ? <span className="font-bold text-gold">Please re-verify</span> : <span className="font-bold text-lime">✓ Verified</span>}
+        {" "}· {p.completed} referred · {p.accepted} accepted · tier <b className="capitalize text-gold">{p.tier}</b> · up to {p.capacity} active requests.
       </PageHeader>
       <div className="flex flex-col gap-10 px-8 pb-14 pt-2">
+        {expired && (
+          <section className="flex flex-col gap-3">
+            <p className="text-base">Your verification is over 6 months old, so candidates can&apos;t send you new requests. Verify again to stay listed.</p>
+            <VerifyForm compact />
+          </section>
+        )}
         <section className="flex flex-col gap-3">
           <h2 className="font-display text-[28px] font-extrabold">Needs your action <span className="text-muted">{open.length}</span></h2>
           {open.length === 0 && <Card className="text-muted">You&apos;re all caught up.</Card>}
@@ -67,6 +81,12 @@ export default async function ReferrerPage() {
             </Card>
           ))}
         </section>
+        {!expired && (
+          <details className="max-w-xl">
+            <summary className="cursor-pointer text-base font-semibold">Changed jobs? Verify at another company</summary>
+            <div className="mt-3"><VerifyForm compact /></div>
+          </details>
+        )}
       </div>
     </>
   );

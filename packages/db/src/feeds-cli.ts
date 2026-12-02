@@ -5,11 +5,12 @@
  *   npm run feeds -- list                            show every board and how it did last time
  *   npm run feeds -- sync                            read every board now (ignores the 6-hour wait)
  *   npm run feeds -- off <provider> <board>          stop reading a board (its jobs stay)
+ *   npm run feeds -- domain <company-slug> <domain>  set the work-email domain, e.g. domain groww groww.in
  */
 import { config } from "dotenv";
 config({ path: "../../.env" });
 import { and, eq } from "drizzle-orm";
-import { createDb, jobSources, addSource, listSources, syncDueSources, setSourceEnabled, STARTER_SOURCES, type Provider } from "./index";
+import { createDb, jobSources, addSource, listSources, syncDueSources, setSourceEnabled, setCompanyDomain, STARTER_SOURCES, type Provider } from "./index";
 
 async function main() {
   const [cmd, a, b, c] = process.argv.slice(2);
@@ -18,7 +19,7 @@ async function main() {
   if (cmd === "starter") {
     for (const s of STARTER_SOURCES) {
       await addSource(db, s);
-      console.log(`✓ added ${s.companyName} (${s.provider}:${s.boardToken})`);
+      console.log(`✓ added ${s.companyName} (${s.provider}:${s.boardToken}) · work emails @${s.domain}`);
     }
     console.log("Now run: npm run feeds -- sync");
   } else if (cmd === "add") {
@@ -33,16 +34,19 @@ async function main() {
     if (!rows.length) console.log('No boards yet. Run: npm run feeds -- starter');
     for (const r of rows) {
       const when = r.lastFetchedAt ? r.lastFetchedAt.toISOString().slice(0, 16).replace("T", " ") : "never";
-      console.log(`${r.enabled ? "●" : "○"} ${r.company.padEnd(22)} ${`${r.provider}:${r.board}`.padEnd(26)} last read ${when} · ${r.jobs ?? 0} India jobs${r.error ? ` · ERROR: ${r.error}` : ""}`);
+      console.log(`${r.enabled ? "●" : "○"} ${r.company.padEnd(18)} slug ${r.slug.padEnd(16)} @${(r.domain ?? "no domain").padEnd(16)} ${`${r.provider}:${r.board}`.padEnd(24)} last read ${when} · ${r.jobs ?? 0} India jobs${r.error ? ` · ERROR: ${r.error}` : ""}`);
     }
   } else if (cmd === "sync") {
     printResults(await syncDueSources(db, { hours: 0 }));
+  } else if (cmd === "domain") {
+    if (!a || !b) throw new Error("Usage: npm run feeds -- domain <company-slug> <domain>   e.g. domain groww groww.in");
+    console.log(`✓ ${await setCompanyDomain(db, a, b)} work emails: @${b.toLowerCase()}`);
   } else if (cmd === "off") {
     const rows = await db.select().from(jobSources).where(and(eq(jobSources.provider, a as Provider), eq(jobSources.boardToken, b ?? "")));
     await setSourceEnabled(db, rows.map((r) => r.id), false);
     console.log(rows.length ? `✓ stopped reading ${a}:${b}` : "No such board");
   } else {
-    console.log("Commands: starter · add · list · sync · off   (see top of packages/db/src/feeds-cli.ts)");
+    console.log("Commands: starter · add · list · sync · off · domain   (see top of packages/db/src/feeds-cli.ts)");
   }
   process.exit(0);
 }
